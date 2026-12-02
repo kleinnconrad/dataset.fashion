@@ -14,7 +14,7 @@ dependencies = [
     "google-api-python-client",
     "google-auth-httplib2",
     "google-auth-oauthlib",
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     "python-dotenv==1.2.4",
     "Pillow==12.3.0",
     "pydantic",
