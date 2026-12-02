@@ -111,6 +111,8 @@ values = [
     { value = "Other", category = "Other", added = 2026-10-11 },
     { value = "Gloves", category = "Other", added = 2026-11-24 },
     { value = "Headphones", category = "Other", added = 2026-11-24 },
+    { value = "Camp shirt", category = "Top", added = 2026-12-02, parent = "Button-up shirt" },
+    { value = "Corset top", category = "Top", added = 2026-12-02 },
 ]
 
 # Used by: primary_color, secondary_color, outfit_colors
@@ -224,6 +226,8 @@ values = [
     { value = "Asymmetric", added = 2026-10-11 },
     { value = "Not visible", added = 2026-10-11 },
     { value = "Not applicable", added = 2026-10-11 },
+    { value = "Tie-neck", added = 2026-12-02 },
+    { value = "Camp collar", added = 2026-12-02 },
 ]
 
 # Used by: rise
@@ -235,6 +239,7 @@ values = [
     { value = "Not visible", added = 2026-10-11 },
     { value = "Not applicable", added = 2026-10-11 },
     { value = "Ultra high-rise", added = 2026-11-24, parent = "High-rise" },
+    { value = "Super high-rise", added = 2026-12-02, parent = "High-rise" },
 ]
 
 # Used by: leg_shape
@@ -359,6 +364,7 @@ values = [
     { value = "Clean girl", added = 2026-10-11 },
     { value = "Boho chic", added = 2026-11-24 },
     { value = "Gothic", added = 2026-11-24 },
+    { value = "Avant-garde", added = 2026-12-02 },
 ]
 
 # Used by: overall_fit
@@ -483,6 +489,7 @@ values = [
     { value = "Covered", added = 2026-10-11 },
     { value = "Not visible", added = 2026-10-11 },
     { value = "Hollywood waves", added = 2026-11-24, parent = "Down" },
+    { value = "Bubble braid", added = 2026-12-02, parent = "Ponytail" },
 ]
 
 # Used by: hair_color
@@ -529,6 +536,7 @@ values = [
     { value = "Full glam", added = 2026-10-11 },
     { value = "Not visible", added = 2026-10-11 },
     { value = "Clean girl makeup", added = 2026-11-24, parent = "Natural/Minimal" },
+    { value = "Latte makeup", added = 2026-12-02, parent = "Natural/Minimal" },
 ]
 
 # Used by: price_segment
