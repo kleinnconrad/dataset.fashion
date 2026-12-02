@@ -240,6 +240,14 @@ A change of the lists changes the response schema, but not `SCHEMA_VERSION`: the
 | 2026-11-24 | `aesthetic_tag` | Added "Gothic": Gothic fashion and dark romantic aesthetics have established a strong resurgence across mainstream runways and trend reports over the past year. |
 | 2026-11-24 | `hair_style_type` | Added "Hollywood waves" (refines Down): Hollywood waves are a prominent and established styling choice for hair worn down in contemporary fashion photography. |
 | 2026-11-24 | `makeup_style` | Added "Clean girl makeup" (refines Natural/Minimal): Clean girl makeup represents a distinct, polished refinement of the natural and minimal category widely documented across fashion blogs. |
+| 2026-12-02 | `garment_type` | Added "Camp shirt" (refines Button-up shirt): Camp shirts are a widespread distinct style of casual open-collar button-up shirts established in modern fashion. |
+| 2026-12-02 | `garment_type` | Added "Corset top": Corset tops are a prominent structured top style widely featured in contemporary collections and retail categories. |
+| 2026-12-02 | `neckline` | Added "Tie-neck": Tie-neck blouses and tops featuring bow or scarf details are widely established in recent fashion collections and styling reports. |
+| 2026-12-02 | `neckline` | Added "Camp collar": Camp collar shirts have become a prominent staple in casual and resort wear across contemporary collections. |
+| 2026-12-02 | `rise` | Added "Super high-rise" (refines High-rise): Super high-rise is an established refinement of high-rise denim and trousers frequently highlighted in retail trend reports. |
+| 2026-12-02 | `aesthetic_tag` | Added "Avant-garde": Established aesthetic tag representing experimental, artistic, and deconstructed designs that push traditional fashion boundaries. |
+| 2026-12-02 | `hair_style_type` | Added "Bubble braid" (refines Ponytail): Bubble braids have become a prominent modern hairstyle featuring sectioned ponytails. |
+| 2026-12-02 | `makeup_style` | Added "Latte makeup" (refines Natural/Minimal): Latte makeup is a trending neutral, bronzed aesthetic that refines the natural makeup category. |
 
 ## Data and State Files
 
