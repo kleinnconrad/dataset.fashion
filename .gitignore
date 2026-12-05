@@ -27,3 +27,4 @@ build/
 
 # Fallback output
 fallback_output.json
+.claude/cache/
