@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = [
     "beautifulsoup4==4.15.0",
     "crawl4ai==0.9.6",
-    "google-genai==3.6.1",
+    "google-genai==3.7.0",
     "google-api-python-client",
     "google-auth-httplib2",
     "google-auth-oauthlib",
