@@ -1,6 +1,7 @@
 """Tests of the monthly vocabulary review with a fake research model."""
 import json
 import tomllib
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any, Optional
@@ -11,7 +12,7 @@ import vocabulary_review as review_module
 from discovery import SearchAnswer
 from extraction import QuotaExhaustedError, clean_unlisted_values
 from schema import UnlistedValue
-from vocabularies import CONFIG_PATH, VOCABULARIES, parse_vocabularies
+from vocabularies import CONFIG_PATH, VOCABULARIES, Vocabulary, parse_vocabularies
 from vocabulary_review import (
     LIST_GROUPS,
     MIN_DATA_OUTFITS,
@@ -31,6 +32,13 @@ from vocabulary_review import (
 
 TODAY = date(2026, 12, 1)
 README = Path(__file__).resolve().parents[1] / "README.md"
+# The lists of schema 2.0. The monthly review adds values to config/vocabularies.toml, among them terms that the
+# tests propose as new; the values of the first day stay in the file, so these lists do not change.
+SCHEMA_2_0_LISTS: dict[str, Vocabulary] = {
+    name: Vocabulary(name, tuple(replace(entry, retired=None) for entry in vocabulary.entries
+                                 if entry.added == date(2026, 10, 11)))
+    for name, vocabulary in VOCABULARIES.items()
+}
 
 
 def record(source: str, number: int, hair: str = "Down", unlisted: Optional[list[dict[str, str]]] = None,
@@ -140,7 +148,7 @@ def test_research_keeps_valid_proposals_and_rejects_the_others() -> None:
     signals = collect_signals([record("a.com", 1, unlisted=[{"field": "hair_style_type", "value": "Space buns"}])])
     result = ReviewResult()
 
-    research(model, VOCABULARIES, signals, TODAY, result)
+    research(model, SCHEMA_2_0_LISTS, signals, TODAY, result)
 
     # One source check for 'Bubble braid', which breaks no other rule; it finds no further source
     assert len(model.prompts) == len(LIST_GROUPS) + 1
@@ -176,7 +184,7 @@ def test_the_source_check_adds_sources_to_proposals_with_too_few() -> None:
     })
     result = ReviewResult()
 
-    research(model, VOCABULARIES, DataSignals(), TODAY, result)
+    research(model, SCHEMA_2_0_LISTS, DataSignals(), TODAY, result)
 
     assert result.source_checks == 1 and len(model.prompts) == len(LIST_GROUPS) + 1
     assert [(a.value, a.sources) for a in result.additions] == [
@@ -196,7 +204,7 @@ def test_an_error_in_the_source_check_keeps_the_valid_proposals_of_the_group() -
     ]}, fail_after=1)
     result = ReviewResult()
 
-    research(model, VOCABULARIES, DataSignals(), TODAY, result)
+    research(model, SCHEMA_2_0_LISTS, DataSignals(), TODAY, result)
 
     assert [addition.value for addition in result.additions] == ["Balaclava"]
     assert result.rejected[0][0].value == "Corset" and result.rejected[0][1].startswith("sources from 1 domains")
@@ -207,16 +215,17 @@ def test_a_quota_error_ends_the_research_with_what_was_found() -> None:
     model = FakeModel({}, fail_after=2)
     result = ReviewResult()
 
-    research(model, VOCABULARIES, DataSignals(), TODAY, result)
+    research(model, SCHEMA_2_0_LISTS, DataSignals(), TODAY, result)
 
     assert result.research_requests == 2
     assert result.research_error is not None and "quota exhausted" in result.research_error
 
 
 def test_additions_are_appended_to_their_lists_and_the_change_log() -> None:
+    # Invented terms: the monthly review could add a real one to the live lists that this test uses
     additions = [
-        Addition("hair_style_type", "Space buns", "Bun/Updo", None, "Two high buns.", tuple(SOURCES), 12),
-        Addition("garment_type", "Balaclava", None, "Headwear", "Knitted hood.", tuple(SOURCES)),
+        Addition("hair_style_type", "Test updo", "Bun/Updo", None, "Two high buns.", tuple(SOURCES), 12),
+        Addition("garment_type", "Test hood", None, "Headwear", "Knitted hood.", tuple(SOURCES)),
     ]
 
     vocabularies = parse_vocabularies(tomllib.loads(
@@ -224,13 +233,13 @@ def test_additions_are_appended_to_their_lists_and_the_change_log() -> None:
     readme = add_to_change_log(README.read_text(encoding="utf-8"), additions, TODAY)
 
     hair = vocabularies["hair_style_type"]
-    assert hair.active[-1] == "Space buns" and hair.active[:-1] == VOCABULARIES["hair_style_type"].active
-    assert (hair.get("Space buns").added, hair.get("Space buns").parent) == (TODAY, "Bun/Updo")
-    assert vocabularies["garment_type"].get("Balaclava").category == "Headwear"
+    assert hair.active[-1] == "Test updo" and hair.active[:-1] == VOCABULARIES["hair_style_type"].active
+    assert (hair.get("Test updo").added, hair.get("Test updo").parent) == (TODAY, "Bun/Updo")
+    assert vocabularies["garment_type"].get("Test hood").category == "Headwear"
     log = readme[readme.index("| Date | List | Change |"):].split("\n\n")[0].split("\n")
     assert log[-2:] == [
-        '| 2026-12-01 | `hair_style_type` | Added "Space buns" (refines Bun/Updo): Two high buns. |',
-        '| 2026-12-01 | `garment_type` | Added "Balaclava": Knitted hood. |',
+        '| 2026-12-01 | `hair_style_type` | Added "Test updo" (refines Bun/Updo): Two high buns. |',
+        '| 2026-12-01 | `garment_type` | Added "Test hood": Knitted hood. |',
     ]
 
 
@@ -247,8 +256,8 @@ def test_report_lists_additions_retirements_terms_and_usage(tmp_path: Path) -> N
     (day_dir / "fashion_analytics_2026-11-20.json").write_text(json.dumps(records), encoding="utf-8")
     (day_dir / "fashion_analytics_2026-08-01.json").write_text(json.dumps([record("old.com", 1)]), encoding="utf-8")
 
-    result, signals = review(tmp_path, TODAY, model)
-    report = build_report(result, signals, VOCABULARIES, TODAY, research_enabled=True)
+    result, signals = review(tmp_path, TODAY, model, SCHEMA_2_0_LISTS)
+    report = build_report(result, signals, SCHEMA_2_0_LISTS, TODAY, research_enabled=True)
 
     assert signals.records == 60
     assert ("Reviewed 26 lists against 60 records of 2026-09-02 to 2026-12-01; 5 research requests and 1 source "
@@ -265,8 +274,8 @@ def test_report_names_the_model_and_the_seconds_of_every_request(tmp_path: Path)
     model.model = "search-model"
     model.durations = [41.5, 37.0, 52.25]
 
-    result, signals = review(tmp_path, TODAY, model)
-    report = build_report(result, signals, VOCABULARIES, TODAY, research_enabled=True)
+    result, signals = review(tmp_path, TODAY, model, SCHEMA_2_0_LISTS)
+    report = build_report(result, signals, SCHEMA_2_0_LISTS, TODAY, research_enabled=True)
 
     assert (result.research_model, result.research_seconds) == ("search-model", [41.5, 37.0, 52.25])
     assert ("3 research requests with Google Search (`search-model`; seconds per request: 41.5, 37, 52.25); "
@@ -290,10 +299,11 @@ def test_main_without_research_writes_only_the_report(tmp_path: Path, monkeypatc
 
 
 def test_unlisted_values_are_cleaned() -> None:
+    # Invented terms: the monthly review could add a real one to the live lists that this test uses
     values = [UnlistedValue(field="hair_style_type", value=value) for value in
-              ("Space buns", " space buns ", "Ponytail", "", "x" * 61)]
-    values.append(UnlistedValue(field="material", value="Mesh"))
+              ("Test updo", " test updo ", "Ponytail", "", "x" * 61)]
+    values.append(UnlistedValue(field="material", value="Test fabric"))
 
     cleaned = clean_unlisted_values(values)
 
-    assert [(item.field, item.value) for item in cleaned] == [("hair_style_type", "Space buns"), ("material", "Mesh")]
+    assert [(item.field, item.value) for item in cleaned] == [("hair_style_type", "Test updo"), ("material", "Test fabric")]

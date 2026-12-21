@@ -27,10 +27,10 @@ GARMENT_TYPES_BY_CATEGORY: dict[str, tuple[str, ...]] = {
                     if entry.active and entry.category == category)
     for category in VOCABULARIES["garment_category"].active
 }
+# In the order of the file, not grouped by category: the review appends new types of any category at the end
 GARMENT_CATEGORY_BY_TYPE: dict[str, str] = {
-    garment_type: category
-    for category, garment_types in GARMENT_TYPES_BY_CATEGORY.items()
-    for garment_type in garment_types
+    entry.value: entry.category for entry in VOCABULARIES["garment_type"].entries
+    if entry.active and entry.category in GARMENT_TYPES_BY_CATEGORY
 }
 # Categories whose colors describe the outfit, as opposed to accessories
 CLOTHING_CATEGORIES = ("Top", "Bottom", "Dress/One-piece", "Outerwear", "Footwear")
