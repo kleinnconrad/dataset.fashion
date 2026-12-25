@@ -22,9 +22,9 @@ The repository [kleinnconrad/dataset.monitoring](https://github.com/kleinnconrad
 
 ## Dataset Overview
 <!-- DATASET_OVERVIEW_START -->
-**Last updated:** 2026-12-22 07:43 UTC
+**Last updated:** 2026-12-25 07:50 UTC
 
-- **Schema 2.x records:** 2,051 outfits from 578 posts of 61 sources, published 2026-09-11 to 2026-12-21
+- **Schema 2.x records:** 2,129 outfits from 606 posts of 61 sources, published 2026-09-11 to 2026-12-23
 - **Images reused across posts:** 0
 - **Legacy records (schema 1.x):** 1,457 records in 119 files (2026-06-14 to 2026-10-10); collected without deduplication and without publish dates, and not included in the tables below
 - **Sources:** 56 active, 6 probation, 70 dormant, 11 broken, 58 rejected, 2 retired
@@ -33,109 +33,109 @@ The repository [kleinnconrad/dataset.monitoring](https://github.com/kleinnconrad
 
 | Source | Country | Posts | Posts with outfits | Skipped as republished | Last post |
 |---|---|---|---|---|---|
-| pumpsandpushups.com | US | 47 | 93.6% (44) | 2 | 2026-12-19 |
-| russh.com | AU | 39 | 66.7% (26) | 1 | 2026-12-16 |
-| fashionshouldbefun.com | US | 36 | 63.9% (23) | 0 | 2026-12-21 |
-| thefashiontag.com | GB | 35 | 48.6% (17) | 0 | 2026-12-16 |
-| shelbeeontheedge.com | US | 34 | 64.7% (22) | 0 | 2026-12-21 |
-| loverlygrey.com | US | 33 | 100.0% (33) | 0 | 2026-12-20 |
+| pumpsandpushups.com | US | 50 | 94.0% (47) | 2 | 2026-12-19 |
+| russh.com | AU | 41 | 68.3% (28) | 1 | 2026-12-23 |
+| fashionshouldbefun.com | US | 38 | 65.8% (25) | 0 | 2026-12-23 |
+| loverlygrey.com | US | 36 | 100.0% (36) | 0 | 2026-12-22 |
+| thefashiontag.com | GB | 36 | 47.2% (17) | 0 | 2026-12-16 |
+| shelbeeontheedge.com | US | 35 | 62.9% (22) | 0 | 2026-12-21 |
 | awellstyledlife.com | US | 30 | 80.0% (24) | 2 | 2026-12-21 |
-| permanentstyle.com | GB | 29 | 96.6% (28) | 0 | 2026-12-21 |
-| caphillstyle.com | US | 26 | 53.8% (14) | 13 | 2026-12-21 |
+| permanentstyle.com | GB | 30 | 96.7% (29) | 0 | 2026-12-23 |
+| caphillstyle.com | US | 28 | 53.6% (15) | 13 | 2026-12-22 |
+| fashion-note.me | US | 28 | 100.0% (28) | 0 | 2026-12-23 |
 | unefemme.net | US | 26 | 84.6% (22) | 2 | 2026-12-17 |
-| fashion-note.me | US | 25 | 100.0% (25) | 0 | 2026-12-21 |
-| style-splash.com | GB | 23 | 65.2% (15) | 0 | 2026-12-21 |
-| thecurvyfashionista.com | US | 22 | 77.3% (17) | 6 | 2026-12-21 |
+| style-splash.com | GB | 25 | 68.0% (17) | 0 | 2026-12-21 |
+| thecurvyfashionista.com | US | 24 | 79.2% (19) | 6 | 2026-12-22 |
 | thewelldressedlife.com | US | 22 | 54.5% (12) | 5 | 2026-12-16 |
+| 9to5chic.com | US | 21 | 61.9% (13) | 0 | 2026-12-16 |
 | mummabstylish.com | GB | 21 | 100.0% (21) | 0 | 2026-12-21 |
-| 9to5chic.com | US | 20 | 60.0% (12) | 0 | 2026-12-16 |
-| retrocat.de | DE | 18 | 55.6% (10) | 0 | 2026-12-22 |
-| reneeruin.com | AU | 16 | 87.5% (14) | 0 | 2026-12-15 |
+| retrocat.de | DE | 20 | 50.0% (10) | 0 | 2026-12-25 |
+| reneeruin.com | AU | 17 | 88.2% (15) | 0 | 2026-12-23 |
 | midlifechic.com | GB | 15 | 66.7% (10) | 3 | 2026-12-18 |
 | nofearoffashion.com | NL | 14 | 100.0% (14) | 0 | 2026-12-19 |
-| vintagevixon.blogspot.com | GB | 14 | 100.0% (14) | 0 | 2026-12-18 |
+| vintagevixon.blogspot.com | GB | 14 | 100.0% (14) | 0 | 2026-12-23 |
+| femmesdebordees.fr | FR | 13 | 92.3% (12) | 0 | 2026-12-24 |
 | isthismutton.com | GB | 12 | 75.0% (9) | 0 | 2026-12-22 |
+| cindyhattersleydesign.com | US | 11 | 54.5% (6) | 2 | 2026-12-22 |
 | merricksart.com | US | 11 | 45.5% (5) | 0 | 2026-12-14 |
 | paulinehaute.blogspot.com | FR | 11 | 81.8% (9) | 0 | 2026-12-09 |
+| 50isnotold.com | US | 10 | 60.0% (6) | 1 | 2026-12-24 |
 | bluecollarredlipstick.com | US | 10 | 40.0% (4) | 0 | 2026-12-15 |
-| femmesdebordees.fr | FR | 10 | 90.0% (9) | 0 | 2026-12-21 |
 | invitadaperfecta.es | ES | 10 | 100.0% (10) | 0 | 2026-11-30 |
-| cindyhattersleydesign.com | US | 9 | 55.6% (5) | 2 | 2026-12-17 |
-| marissawearsanoutfit.com | US | 9 | 100.0% (9) | 0 | 2026-12-09 |
-| 50isnotold.com | US | 8 | 62.5% (5) | 1 | 2026-12-21 |
+| mrm-style.com | RS | 10 | 70.0% (7) | 0 | 2026-12-18 |
 | ... 26 more | | | | | |
 
 **Fields (schema 2.1)**
 
 | Field | Description | Known values | Distinct values |
 |---|---|---|---|
-| `framing` | Widest view of the person among the images of this outfit. | 100.0% (2,051) | 4 |
-| `photo_context` | Who is shown: the blogger or another private person, models in a brand campaign or catalog image, or an editorial or street-style photo. | 98.1% (2,012) | 3 |
-| `gender` | Perceived gender presentation of the person. | 99.6% (2,042) | 2 |
-| `age_group` | Visually estimated age bracket of the person. | 99.9% (2,049) | 3 |
-| `style_category` | Primary style of the outfit. | 100.0% (2,051) | 14 |
-| `style_detail` | Refinement of the style in a few words, e.g. 'Relaxed weekend minimalism'. Null if not needed. | 83.8% (1,719) | 1,484 |
-| `aesthetic_tags` | Named aesthetics or micro-trends that the outfit clearly represents. Empty list if none. | 26.5% (544) | 19 |
-| `aesthetic_other` | A clearly represented aesthetic that is not in the list, in one to three words. Null if none. | 9.8% (200) | 103 |
-| `focal_garment_index` | Position (starting at 1) in the garments list of the piece that draws the eye most. Null if no piece stands out. | 94.2% (1,933) | 7 |
-| `layering_complexity` | Number of visible clothing layers on the upper body, from 1 (single layer) to 5 (heavy layering). | 100.0% (2,051) | 4 |
-| `overall_fit` | Overall fit of the outfit. | 99.8% (2,047) | 4 |
-| `silhouette` | Overall outline of the outfit. | 95.7% (1,962) | 7 |
-| `color_palette_type` | Overall color character of the outfit. | 99.8% (2,047) | 5 |
-| `color_contrast_strategy` | How the colors of the outfit are combined. | 99.7% (2,045) | 6 |
-| `occasion` | Most likely occasion the outfit is meant for. 'Unclear' if the images and text give no indication. | 97.7% (2,003) | 6 |
-| `setting` | Setting or background of the photos. | 99.5% (2,040) | 5 |
-| `season` | Season suggested by the clothing and the surroundings. 'Unclear' if they give no indication. | 81.2% (1,665) | 4 |
-| `weather` | Weather visible in the photos. 'Not visible' for indoor photos and whenever sky or conditions cannot be seen. | 25.2% (517) | 3 |
-| `hair_length` | Hair length of the person. | 94.6% (1,940) | 4 |
-| `hair_texture` | Hair texture of the person. | 92.6% (1,900) | 4 |
-| `hair_style_type` | How the hair is worn. | 94.6% (1,940) | 8 |
-| `hair_color` | Hair color of the person. | 93.7% (1,922) | 7 |
-| `hair_parting` | How the hair is parted. | 88.9% (1,823) | 5 |
-| `hair_finish` | Styling finish of the hair. | 92.8% (1,903) | 5 |
-| `makeup_style` | Makeup style of the person. | 87.2% (1,789) | 5 |
-| `brand_mentions` | Brands of this outfit that are named in the post title, text, tags, image captions or link texts. Do not infer brands from appearance. Empty list if none. | 51.1% (1,048) | 607 |
-| `price_segment` | Price segment suggested by the named brands or the text. 'Unknown' without such evidence. | 42.0% (861) | 3 |
-| `unlisted_values` | Attributes of this outfit or its garments for which no listed value describes what is visible well, with the term you would use. The attribute itself still gets the closest listed value. Use aesthetic_other, not this list, for aesthetics. Empty list if the listed values fit. | 10.9% (224) | 162 |
-| `record_id` | Stable id derived from the post URL, the image hashes and the position of the outfit in the post. | 100.0% (2,051) | 2,051 |
-| `schema_version` | Version of the record schema. | 100.0% (2,051) | 2 |
-| `model` | Gemini model that produced the record. | 100.0% (2,051) | 3 |
-| `extraction_hash` | Hash of the prompt, response schema, model settings and image preprocessing. Records with the same hash were extracted under the same conditions. | 100.0% (2,051) | 13 |
-| `vocabulary_version` | Version of the fixed lists offered to Gemini (YYYY-MM-DD): the day of the latest change in config/vocabularies.toml. Missing in records before schema 2.1. | 28.4% (583) | 2 |
-| `date_scraped` | UTC date of the extraction (YYYY-MM-DD). | 100.0% (2,051) | 22 |
-| `published_date` | Publish date of the post from its feed (YYYY-MM-DD). | 100.0% (2,051) | 98 |
-| `source_id` | Domain of the blog, without www. | 100.0% (2,051) | 61 |
-| `source_country` | ISO 3166-1 alpha-2 country of the blog. Null if unknown. | 99.0% (2,030) | 10 |
-| `source_country_basis` | How the country was determined: model (Gemini with web search), domain (country-code top-level domain), feed_language (region of the RSS language tag) or unknown. | 100.0% (2,051) | 3 |
-| `source_region` | Region derived from source_country. | 99.0% (2,030) | 4 |
-| `source_language` | Language of the blog from its feed (ISO 639-1). | 100.0% (2,051) | 4 |
-| `post_url` | URL of the post. | 100.0% (2,051) | 578 |
-| `canonical_url` | Canonical URL declared by the post page. | 56.2% (1,153) | 293 |
-| `post_title` | Title of the post. | 100.0% (2,051) | 577 |
-| `post_tags` | Categories and tags of the post from its feed. | 99.1% (2,033) | 1,461 |
-| `shopping_link_count` | Number of links to shops or affiliate networks in the post. | 100.0% (2,051) | 49 |
-| `outfit_colors` | Primary colors of the clothing and footwear, in the order of the garments list. | 99.1% (2,032) | 21 |
+| `framing` | Widest view of the person among the images of this outfit. | 100.0% (2,129) | 4 |
+| `photo_context` | Who is shown: the blogger or another private person, models in a brand campaign or catalog image, or an editorial or street-style photo. | 98.2% (2,090) | 3 |
+| `gender` | Perceived gender presentation of the person. | 99.6% (2,120) | 2 |
+| `age_group` | Visually estimated age bracket of the person. | 99.9% (2,127) | 3 |
+| `style_category` | Primary style of the outfit. | 100.0% (2,129) | 14 |
+| `style_detail` | Refinement of the style in a few words, e.g. 'Relaxed weekend minimalism'. Null if not needed. | 84.4% (1,797) | 1,553 |
+| `aesthetic_tags` | Named aesthetics or micro-trends that the outfit clearly represents. Empty list if none. | 26.8% (570) | 19 |
+| `aesthetic_other` | A clearly represented aesthetic that is not in the list, in one to three words. Null if none. | 9.6% (204) | 107 |
+| `focal_garment_index` | Position (starting at 1) in the garments list of the piece that draws the eye most. Null if no piece stands out. | 94.5% (2,011) | 7 |
+| `layering_complexity` | Number of visible clothing layers on the upper body, from 1 (single layer) to 5 (heavy layering). | 100.0% (2,129) | 4 |
+| `overall_fit` | Overall fit of the outfit. | 99.8% (2,125) | 4 |
+| `silhouette` | Overall outline of the outfit. | 95.8% (2,040) | 7 |
+| `color_palette_type` | Overall color character of the outfit. | 99.8% (2,125) | 5 |
+| `color_contrast_strategy` | How the colors of the outfit are combined. | 99.7% (2,123) | 6 |
+| `occasion` | Most likely occasion the outfit is meant for. 'Unclear' if the images and text give no indication. | 97.7% (2,081) | 6 |
+| `setting` | Setting or background of the photos. | 99.5% (2,118) | 5 |
+| `season` | Season suggested by the clothing and the surroundings. 'Unclear' if they give no indication. | 81.6% (1,738) | 4 |
+| `weather` | Weather visible in the photos. 'Not visible' for indoor photos and whenever sky or conditions cannot be seen. | 25.0% (533) | 3 |
+| `hair_length` | Hair length of the person. | 94.6% (2,014) | 4 |
+| `hair_texture` | Hair texture of the person. | 92.4% (1,968) | 4 |
+| `hair_style_type` | How the hair is worn. | 94.6% (2,015) | 8 |
+| `hair_color` | Hair color of the person. | 93.8% (1,996) | 7 |
+| `hair_parting` | How the hair is parted. | 88.5% (1,885) | 5 |
+| `hair_finish` | Styling finish of the hair. | 92.6% (1,972) | 5 |
+| `makeup_style` | Makeup style of the person. | 87.5% (1,863) | 5 |
+| `brand_mentions` | Brands of this outfit that are named in the post title, text, tags, image captions or link texts. Do not infer brands from appearance. Empty list if none. | 51.1% (1,088) | 626 |
+| `price_segment` | Price segment suggested by the named brands or the text. 'Unknown' without such evidence. | 42.3% (901) | 3 |
+| `unlisted_values` | Attributes of this outfit or its garments for which no listed value describes what is visible well, with the term you would use. The attribute itself still gets the closest listed value. Use aesthetic_other, not this list, for aesthetics. Empty list if the listed values fit. | 11.4% (243) | 173 |
+| `record_id` | Stable id derived from the post URL, the image hashes and the position of the outfit in the post. | 100.0% (2,129) | 2,129 |
+| `schema_version` | Version of the record schema. | 100.0% (2,129) | 2 |
+| `model` | Gemini model that produced the record. | 100.0% (2,129) | 3 |
+| `extraction_hash` | Hash of the prompt, response schema, model settings and image preprocessing. Records with the same hash were extracted under the same conditions. | 100.0% (2,129) | 14 |
+| `vocabulary_version` | Version of the fixed lists offered to Gemini (YYYY-MM-DD): the day of the latest change in config/vocabularies.toml. Missing in records before schema 2.1. | 31.0% (661) | 2 |
+| `date_scraped` | UTC date of the extraction (YYYY-MM-DD). | 100.0% (2,129) | 23 |
+| `published_date` | Publish date of the post from its feed (YYYY-MM-DD). | 100.0% (2,129) | 101 |
+| `source_id` | Domain of the blog, without www. | 100.0% (2,129) | 61 |
+| `source_country` | ISO 3166-1 alpha-2 country of the blog. Null if unknown. | 99.0% (2,108) | 10 |
+| `source_country_basis` | How the country was determined: model (Gemini with web search), domain (country-code top-level domain), feed_language (region of the RSS language tag) or unknown. | 100.0% (2,129) | 3 |
+| `source_region` | Region derived from source_country. | 99.0% (2,108) | 4 |
+| `source_language` | Language of the blog from its feed (ISO 639-1). | 100.0% (2,129) | 4 |
+| `post_url` | URL of the post. | 100.0% (2,129) | 606 |
+| `canonical_url` | Canonical URL declared by the post page. | 56.3% (1,198) | 308 |
+| `post_title` | Title of the post. | 100.0% (2,129) | 605 |
+| `post_tags` | Categories and tags of the post from its feed. | 99.2% (2,111) | 1,500 |
+| `shopping_link_count` | Number of links to shops or affiliate networks in the post. | 100.0% (2,129) | 49 |
+| `outfit_colors` | Primary colors of the clothing and footwear, in the order of the garments list. | 99.1% (2,110) | 21 |
 
 **Garments**
 
 | Category | Items | Outfits with this category |
 |---|---|---|
-| Top | 1,757 | 76.0% (1,559) |
-| Bottom | 1,495 | 72.7% (1,491) |
-| Dress/One-piece | 306 | 14.9% (306) |
-| Outerwear | 752 | 35.5% (729) |
-| Footwear | 1,325 | 64.5% (1,322) |
-| Bag | 634 | 30.6% (628) |
-| Headwear | 140 | 6.8% (140) |
-| Eyewear | 442 | 21.5% (441) |
-| Jewelry | 1,534 | 46.2% (948) |
-| Belt | 254 | 12.3% (253) |
-| Scarf/Neckwear | 225 | 10.9% (224) |
-| Hair accessory | 34 | 1.7% (34) |
-| Hosiery | 126 | 6.0% (123) |
-| Other | 169 | 6.9% (142) |
+| Top | 1,831 | 76.1% (1,621) |
+| Bottom | 1,560 | 73.1% (1,556) |
+| Dress/One-piece | 314 | 14.7% (314) |
+| Outerwear | 783 | 35.5% (756) |
+| Footwear | 1,372 | 64.3% (1,369) |
+| Bag | 653 | 30.4% (647) |
+| Headwear | 152 | 7.1% (152) |
+| Eyewear | 462 | 21.7% (461) |
+| Jewelry | 1,599 | 46.2% (984) |
+| Belt | 261 | 12.2% (260) |
+| Scarf/Neckwear | 237 | 11.1% (236) |
+| Hair accessory | 34 | 1.6% (34) |
+| Hosiery | 129 | 5.9% (126) |
+| Other | 172 | 6.8% (145) |
 
-Most frequent garment types: Trousers (625), Jeans (481), Earrings (447), Sweater (410), Necklace (385), T-shirt (367), Button-up shirt (352), Dress (298), Bracelet (274), Ankle boots (272), Heels/Pumps (259), Belt (254), Sneakers (241), Ring (233), Skirt (231).
+Most frequent garment types: Trousers (651), Jeans (514), Earrings (463), Sweater (432), Necklace (395), T-shirt (379), Button-up shirt (367), Dress (306), Ankle boots (288), Bracelet (288), Heels/Pumps (264), Belt (261), Sneakers (250), Ring (247), Sunglasses (240).
 <!-- DATASET_OVERVIEW_END -->
 
 ## Pipeline Architecture
