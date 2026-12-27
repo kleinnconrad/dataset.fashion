@@ -1,13 +1,13 @@
 """
 Defines the Pydantic schemas for the Fashion Analytics dataset.
 
-Schema 2.0 separates the models that Gemini fills (``PostExtraction`` and its
+Schema 2.0 separates the models that Claude fills (``PostExtraction`` and its
 parts) from the records written to disk (``OutfitRecord``). Vocabularies are
-``Literal`` aliases, because google-genai drops the field descriptions of
-``Enum`` classes when it builds the response schema. Their values are the
+``Literal`` aliases, so that the response schema lists the values next to the
+field descriptions. Their values are the
 active values of the lists in ``config/vocabularies.toml``, which keeps the
 history of every list (see ``src/vocabularies.py``). All fields of the models
-sent to Gemini are required; absence is expressed with "Not visible",
+sent to Claude are required; absence is expressed with "Not visible",
 "Not applicable" or null.
 """
 import types
@@ -21,7 +21,7 @@ from vocabularies import VOCABULARIES, vocabulary_version
 SCHEMA_VERSION = "2.1"
 
 # The lists of values are kept with their history in config/vocabularies.toml (see src/vocabularies.py);
-# Gemini is offered the active values in the order of the file
+# Claude is offered the active values in the order of the file
 GARMENT_TYPES_BY_CATEGORY: dict[str, tuple[str, ...]] = {
     category: tuple(entry.value for entry in VOCABULARIES["garment_type"].entries
                     if entry.active and entry.category == category)
@@ -74,7 +74,7 @@ HairFinish = Literal[VOCABULARIES["hair_finish"].active]
 MakeupStyle = Literal[VOCABULARIES["makeup_style"].active]
 PriceSegment = Literal[VOCABULARIES["price_segment"].active]
 RejectionReason = Literal[VOCABULARIES["rejection_reason"].active]
-# Attributes whose lists Gemini can report as incomplete (unlisted_values), and the list of each. The aesthetics
+# Attributes whose lists Claude can report as incomplete (unlisted_values), and the list of each. The aesthetics
 # have their own free-text field (aesthetic_other); framing, photo context, gender, age group, season, weather,
 # price segment and rejection reasons are classification frames that are changed by hand only.
 VOCABULARY_OF_FIELD: dict[str, str] = {
@@ -89,7 +89,7 @@ VOCABULARY_OF_FIELD: dict[str, str] = {
 }
 # Lists that the monthly vocabulary review checks (src/vocabulary_review.py)
 REVIEWED_LISTS: tuple[str, ...] = tuple(dict.fromkeys((*VOCABULARY_OF_FIELD.values(), "aesthetic_tag")))
-# Version of the lists offered to Gemini: the day of their latest change
+# Version of the lists offered to the model: the day of their latest change
 VOCABULARY_VERSION = vocabulary_version(VOCABULARIES).isoformat()
 UnlistedField = Literal[tuple(VOCABULARY_OF_FIELD)]
 CountryBasis = Literal["model", "domain", "feed_language", "unknown"]
@@ -192,14 +192,14 @@ class OutfitRecord(OutfitAttributes):
     garments: list[GarmentRecord] = Field(description="Every visible garment, shoe and accessory of this outfit.")
     record_id: str = Field(description="Stable id derived from the post URL, the image hashes and the position of the outfit in the post.")
     schema_version: str = Field(description="Version of the record schema.")
-    model: str = Field(description="Gemini model that produced the record.")
+    model: str = Field(description="Language model that produced the record.")
     extraction_hash: str = Field(description="Hash of the prompt, response schema, model settings and image preprocessing. Records with the same hash were extracted under the same conditions.")
-    vocabulary_version: str = Field(description="Version of the fixed lists offered to Gemini (YYYY-MM-DD): the day of the latest change in config/vocabularies.toml. Missing in records before schema 2.1.")
+    vocabulary_version: str = Field(description="Version of the fixed lists offered to the model (YYYY-MM-DD): the day of the latest change in config/vocabularies.toml. Missing in records before schema 2.1.")
     date_scraped: str = Field(description="UTC date of the extraction (YYYY-MM-DD).")
     published_date: Optional[str] = Field(description="Publish date of the post from its feed (YYYY-MM-DD).")
     source_id: str = Field(description="Domain of the blog, without www.")
     source_country: Optional[str] = Field(description="ISO 3166-1 alpha-2 country of the blog. Null if unknown.")
-    source_country_basis: CountryBasis = Field(description="How the country was determined: model (Gemini with web search), domain (country-code top-level domain), feed_language (region of the RSS language tag) or unknown.")
+    source_country_basis: CountryBasis = Field(description="How the country was determined: model (language model with web search), domain (country-code top-level domain), feed_language (region of the RSS language tag) or unknown.")
     source_region: str = Field(description="Region derived from source_country.")
     source_language: Optional[str] = Field(description="Language of the blog from its feed (ISO 639-1).")
     post_url: str = Field(description="URL of the post.")

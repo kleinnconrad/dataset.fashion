@@ -16,7 +16,7 @@ from typing import Optional
 from dotenv import load_dotenv
 
 from crawl import create_crawler, fetch_post
-from extraction import GeminiExtractor
+from extraction import ClaudeExtractor
 from pipeline import DailyRun, RunStats, Services
 from settings import Settings
 
@@ -53,13 +53,13 @@ def parse_args(argv: Optional[list[str]]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-async def execute(settings: Settings, args: argparse.Namespace, extractor: Optional[GeminiExtractor]) -> RunStats:
+async def execute(settings: Settings, args: argparse.Namespace, extractor: Optional[ClaudeExtractor]) -> RunStats:
     """Runs the pipeline with a headless browser for the post pages.
 
     Args:
         settings: The run settings.
         args: The command-line arguments.
-        extractor: The Gemini extractor; None in dry-run mode.
+        extractor: The Claude extractor; None in dry-run mode.
 
     Returns:
         RunStats: The counters of the run.
@@ -77,7 +77,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         argv: Arguments without the program name; None reads ``sys.argv``.
 
     Returns:
-        int: 0 on success, 1 if the Gemini API rejected requests, 2 if the API key is missing.
+        int: 0 on success, 1 if the Claude API rejected requests, 2 if the API key is missing.
     """
     args = parse_args(argv)
     load_dotenv()
@@ -90,7 +90,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     extractor = None
     if not args.dry_run:
         try:
-            extractor = GeminiExtractor(settings)
+            extractor = ClaudeExtractor(settings)
         except ValueError as e:
             logger.error("Cannot start the run: %s", e)
             return 2
@@ -101,7 +101,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         stats.posts_selected, stats.feeds_ok, dict(stats.posts), stats.outfits, stats.usage,
     )
     if stats.fatal:
-        logger.error("The Gemini API rejected requests: %s", stats.stopped_early)
+        logger.error("The Claude API rejected requests: %s", stats.stopped_early)
         return 1
     return 0
 

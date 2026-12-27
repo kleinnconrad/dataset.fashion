@@ -1,5 +1,5 @@
 """
-Runs the Gemini extraction on a fixed set of posts and writes an HTML review sheet.
+Runs the Claude extraction on a fixed set of posts and writes an HTML review sheet.
 
 Development tool for checking the schema and the prompt on real posts; the
 scheduled pipeline does not use it. Images are saved to the output folder only,
@@ -44,7 +44,7 @@ from dotenv import load_dotenv  # noqa: E402
 from extraction import (  # noqa: E402
     ExtractionError,
     ExtractionResult,
-    GeminiExtractor,
+    ClaudeExtractor,
     ImageInput,
     PostContext,
     RunStopError,
@@ -69,7 +69,7 @@ class ReviewEntry:
         records (list[OutfitRecord]): Records built from the extraction.
         error (Optional[str]): Error message, if the extraction failed.
         seconds (float): Duration of the extraction.
-        calls (int): Gemini calls used for this post.
+        calls (int): Claude calls used for this post.
         tokens (int): Tokens used for this post.
     """
     post: dict[str, Any]
@@ -238,7 +238,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     load_dotenv()
     settings = Settings.from_env()
     (args.out / "images").mkdir(parents=True, exist_ok=True)
-    extractor = GeminiExtractor(settings)
+    extractor = ClaudeExtractor(settings)
     config_hash = extraction_hash(settings)
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
@@ -286,7 +286,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 shopping_link_count=len(post.get("link_texts", [])),
             ),
             SourceMetadata(source_id=post.get("source_id", ""), country=None, country_basis="unknown", language=None),
-            model=settings.gemini_model,
+            model=settings.claude_model,
             extraction_hash=config_hash,
             date_scraped=today,
         )
@@ -294,8 +294,9 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     usage = extractor.usage
     header = (
-        f"Model {settings.gemini_model} | extraction hash {config_hash} | {len(all_records)} outfits | "
-        f"{usage.calls} calls | tokens: prompt {usage.prompt_tokens}, output {usage.output_tokens}, "
+        f"Model {settings.claude_model} | extraction hash {config_hash} | {len(all_records)} outfits | "
+        f"{usage.calls} calls | tokens: input {usage.input_tokens}, cache write {usage.cache_write_tokens}, "
+        f"cache read {usage.cache_read_tokens}, output {usage.output_tokens}, "
         f"thinking {usage.thinking_tokens}, total {usage.total_tokens}"
     )
     (args.out / "records.json").write_text(json.dumps(all_records, indent=2), encoding="utf-8")

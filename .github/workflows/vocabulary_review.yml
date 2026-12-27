@@ -14,14 +14,14 @@ on:
           - shadow
         default: normal
       research:
-        description: 'Check the lists with Gemini and Google Search (off: data only)'
+        description: 'Check the lists with Claude and web search (off: data only)'
         type: boolean
         default: true
 
 jobs:
   review-vocabularies:
     runs-on: ubuntu-22.04
-    # The review starts no Gemini request after 20 minutes (REVIEW_DEADLINE_MINUTES); a request that started before
+    # The review starts no Claude request after 20 minutes (REVIEW_DEADLINE_MINUTES); a request that started before
     # ends after at most three attempts of 5.5 minutes, so that the pull request is opened before the timeout
     timeout-minutes: 45
     permissions:
@@ -51,7 +51,7 @@ jobs:
     # Exits with 1 if the research stopped early; the pull request is still opened with what was found
     - name: Review Vocabularies
       env:
-        GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       run: |
         args=(--report "$RUNNER_TEMP/vocabulary_review.md")
         if [ "$RESEARCH" = "off" ]; then

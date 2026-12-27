@@ -122,7 +122,7 @@ def build_records(
         images: References of the images sent to the model, in request order.
         post: Metadata of the post.
         source: Metadata of the blog.
-        model: Gemini model id.
+        model: Claude model id.
         extraction_hash: Hash of the extraction setup (see ``extraction.extraction_hash``).
         date_scraped: UTC date of the run (YYYY-MM-DD).
 

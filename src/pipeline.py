@@ -70,7 +70,7 @@ class Services:
 
     Attributes:
         fetch_page (Callable): Returns the rendered HTML of a post page (see crawl.fetch_post).
-        extractor (Optional[Any]): A ``GeminiExtractor``; None in dry-run mode.
+        extractor (Optional[Any]): A ``ClaudeExtractor``; None in dry-run mode.
         fetch (Fetcher): Fetches feeds and homepages.
         fetch_image (ByteFetcher): Downloads images.
     """
@@ -97,7 +97,7 @@ class RunStats:
         model_rejections (Counter): Images the model did not assign to an outfit, by reason.
         outfits (int): Stored outfit records.
         minors_skipped (int): Outfits of minors that were not stored.
-        usage (dict): Gemini calls and tokens.
+        usage (dict): Claude calls and tokens.
         source_transitions (list): Status changes of sources.
         stopped_early (Optional[str]): Why extraction ended before all posts were processed.
         fatal (bool): Whether the API rejected requests in a way that needs attention.
@@ -362,7 +362,7 @@ class DailyRun:
             SourceMetadata(source_id=post.source_id, country=source.country if source else None,
                            country_basis=source.country_basis if source else "unknown",
                            language=source.language if source else None),
-            model=self.settings.gemini_model,
+            model=self.settings.claude_model,
             extraction_hash=self.config_hash,
             date_scraped=self.today.isoformat(),
         )
@@ -430,9 +430,7 @@ class DailyRun:
         """Applies the source rules, saves, and writes the run log or the dry-run report."""
         if self.services.extractor is not None:
             usage = self.services.extractor.usage
-            self.stats.usage = {"calls": usage.calls, "prompt_tokens": usage.prompt_tokens,
-                                "output_tokens": usage.output_tokens, "thinking_tokens": usage.thinking_tokens,
-                                "total_tokens": usage.total_tokens}
+            self.stats.usage = vars(usage).copy()
         if self.dry_run:
             self.report["stats"] = self.stats.to_dict()
             path = self.settings.output_dir / DRY_RUN_REPORT_FILE

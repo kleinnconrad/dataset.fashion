@@ -1,11 +1,12 @@
 """
-Extracts outfit data from the images of one blog post with Google Gemini.
+Extracts outfit data from the images of one blog post with Claude.
 
 One request covers all selected images of a post, so the model can group the
-photos that show the same outfit. The module paces the requests, tells per-day
-from per-minute quota errors, retries a blocked or invalid response once with
-the images split into two requests, and cleans the validated response.
+photos that show the same outfit. The module paces the requests, tells an
+exhausted credit from a rate limit, retries a refused or invalid response once
+with the images split into two requests, and cleans the validated response.
 """
+import base64
 import hashlib
 import importlib.metadata
 import json
@@ -17,9 +18,7 @@ import typing
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, Sequence
 
-import httpx
-from google import genai
-from google.genai import errors, types
+import anthropic
 from pydantic import ValidationError
 
 from schema import (
@@ -38,20 +37,18 @@ from settings import Settings
 
 logger = logging.getLogger(__name__)
 
-# LOW keeps the hidden reasoning short; visual_analysis already makes the model describe the images first. Gemini 3
-# and later models ignore custom sampling values (temperature, top-k, top-p), and Gemini 2.5 models reject a
-# thinking level.
-THINKING_LEVEL: Optional[types.ThinkingLevel] = types.ThinkingLevel.LOW
-# High resolution keeps details such as fabric texture and necklines visible to the model
-MEDIA_RESOLUTION = types.MediaResolution.MEDIA_RESOLUTION_HIGH
-REQUEST_TIMEOUT_MS = 300_000
-# The SDK retries these codes itself. 429 is handled here to tell per-day from per-minute quotas.
-SDK_RETRY_STATUS_CODES = [408, 500, 502, 503, 504]
-SDK_RETRY_ATTEMPTS = 4
-MIN_CALL_INTERVAL_S = 6.0
-PER_MINUTE_QUOTA_RETRIES = 3
-DEFAULT_QUOTA_WAIT_S = 60.0
-MAX_QUOTA_WAIT_S = 120.0
+# visual_analysis already makes the model describe the images first. The thinking of Claude Sonnet 5.6 cannot be
+# turned off; the effort controls it, and thinking tokens are billed as output.
+EFFORT = "low"
+# Thinking counts towards this limit. A post whose response exceeds it is retried with the images split.
+MAX_OUTPUT_TOKENS = 24_000
+REQUEST_TIMEOUT_S = 300.0
+# The SDK repeats requests after connection errors, 408, 409, 429 and 5xx responses
+SDK_MAX_RETRIES = 3
+MIN_CALL_INTERVAL_S = 1.0
+RATE_LIMIT_RETRIES = 3
+DEFAULT_RATE_LIMIT_WAIT_S = 60.0
+MAX_RATE_LIMIT_WAIT_S = 120.0
 MAX_TEXT_CHARS = 8_000
 MAX_LINK_TEXTS = 40
 MAX_IMAGE_CONTEXT_CHARS = 300
@@ -104,7 +101,7 @@ class ExtractionError(Exception):
 
 
 class UnusableResponseError(ExtractionError):
-    """The model blocked the request or returned an invalid response, also after splitting the images."""
+    """The model refused the request or returned an invalid response, also after splitting the images."""
 
 
 class TransientExtractionError(ExtractionError):
@@ -116,11 +113,11 @@ class RunStopError(Exception):
 
 
 class QuotaExhaustedError(RunStopError):
-    """The per-day quota is exhausted, or the per-minute quota did not recover after several waits."""
+    """The credit or spend limit is used up, or the rate limit did not recover after several waits."""
 
 
 class CallBudgetExceededError(RunStopError):
-    """The run reached MAX_GEMINI_CALLS_PER_RUN."""
+    """The run reached MAX_CLAUDE_CALLS_PER_RUN."""
 
 
 class FatalRequestError(RunStopError):
@@ -169,29 +166,36 @@ class UsageTotals:
 
     Attributes:
         calls (int): Requests sent, including retries.
-        prompt_tokens (int): Input tokens, including image tokens.
-        output_tokens (int): Tokens of the visible response.
-        thinking_tokens (int): Tokens the model used for thinking.
-        total_tokens (int): All tokens as reported by the API.
+        input_tokens (int): Input tokens billed at the base price, including image tokens.
+        cache_write_tokens (int): Input tokens written to the prompt cache.
+        cache_read_tokens (int): Input tokens read from the prompt cache.
+        output_tokens (int): Output tokens, including thinking.
+        thinking_tokens (int): Part of the output tokens used for thinking.
     """
     calls: int = 0
-    prompt_tokens: int = 0
+    input_tokens: int = 0
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
     output_tokens: int = 0
     thinking_tokens: int = 0
-    total_tokens: int = 0
 
-    def add(self, usage_metadata: Any) -> None:
+    @property
+    def total_tokens(self) -> int:
+        """All input and output tokens."""
+        return self.input_tokens + self.cache_write_tokens + self.cache_read_tokens + self.output_tokens
+
+    def add(self, usage: Any) -> None:
         """Adds the token counts of one response.
 
         Args:
-            usage_metadata: The ``usage_metadata`` of a response; may be None.
+            usage: The ``usage`` of a response.
         """
-        if usage_metadata is None:
-            return
-        self.prompt_tokens += getattr(usage_metadata, "prompt_token_count", None) or 0
-        self.output_tokens += getattr(usage_metadata, "candidates_token_count", None) or 0
-        self.thinking_tokens += getattr(usage_metadata, "thoughts_token_count", None) or 0
-        self.total_tokens += getattr(usage_metadata, "total_token_count", None) or 0
+        self.input_tokens += usage.input_tokens
+        self.cache_write_tokens += usage.cache_creation_input_tokens or 0
+        self.cache_read_tokens += usage.cache_read_input_tokens or 0
+        self.output_tokens += usage.output_tokens
+        if usage.output_tokens_details is not None:
+            self.thinking_tokens += usage.output_tokens_details.thinking_tokens or 0
 
 
 @dataclass
@@ -212,43 +216,23 @@ class ExtractionResult:
     split: bool = False
 
 
-def create_client(api_key: Optional[str] = None, attempts: int = SDK_RETRY_ATTEMPTS,
-                  status_codes: Sequence[int] = tuple(SDK_RETRY_STATUS_CODES),
-                  initial_delay_s: Optional[float] = None, timeout_ms: int = REQUEST_TIMEOUT_MS) -> genai.Client:
-    """Creates the Gemini client with timeout and retry options.
-
-    The synchronous client is used on purpose: the async client sends requests
-    through aiohttp when it is installed (crawl4ai installs it), and the SDK
-    does not retry aiohttp timeouts.
+def create_client(api_key: Optional[str] = None, timeout_s: float = REQUEST_TIMEOUT_S) -> anthropic.Anthropic:
+    """Creates the client of the Claude API with timeout and retry options.
 
     Args:
-        api_key: API key; defaults to the GEMINI_API_KEY environment variable.
-        attempts: Attempts per request, including the first one, for timeouts and the given status codes.
-        status_codes: HTTP status codes that the SDK retries.
-        initial_delay_s: Wait before the first retry in seconds, doubled for each further retry; None for the
-            default of the SDK (one second).
-        timeout_ms: Timeout of one attempt in milliseconds. The SDK retries client timeouts in any case.
+        api_key: API key; defaults to the ANTHROPIC_API_KEY environment variable.
+        timeout_s: Timeout per request attempt in seconds.
 
     Returns:
-        genai.Client: The configured client.
+        anthropic.Anthropic: The configured client.
 
     Raises:
         ValueError: If no API key is available.
     """
-    key = api_key or os.getenv("GEMINI_API_KEY")
+    key = api_key or os.getenv("ANTHROPIC_API_KEY")
     if not key:
-        raise ValueError("GEMINI_API_KEY is not set")
-    return genai.Client(
-        api_key=key,
-        http_options=types.HttpOptions(
-            timeout=timeout_ms,
-            retry_options=types.HttpRetryOptions(
-                attempts=attempts,
-                http_status_codes=list(status_codes),
-                initial_delay=initial_delay_s,
-            ),
-        ),
-    )
+        raise ValueError("ANTHROPIC_API_KEY is not set")
+    return anthropic.Anthropic(api_key=key, timeout=timeout_s, max_retries=SDK_MAX_RETRIES)
 
 
 def extraction_hash(settings: Settings) -> str:
@@ -265,15 +249,14 @@ def extraction_hash(settings: Settings) -> str:
         "prompt_template": PROMPT_TEMPLATE,
         "image_label_template": IMAGE_LABEL_TEMPLATE,
         "schema": describe_models(include_descriptions=True),
-        "model": settings.gemini_model,
-        "thinking_level": THINKING_LEVEL,
-        "media_resolution": MEDIA_RESOLUTION.value,
+        "model": settings.claude_model,
+        "effort": EFFORT,
         "image_max_side_px": IMAGE_MAX_SIDE_PX,
         "image_jpeg_quality": IMAGE_JPEG_QUALITY,
         "max_images_per_post": settings.max_images_per_post,
         "max_text_chars": MAX_TEXT_CHARS,
         "max_link_texts": MAX_LINK_TEXTS,
-        "google_genai": importlib.metadata.version("google-genai"),
+        "anthropic": importlib.metadata.version("anthropic"),
     }
     payload = json.dumps(parts, sort_keys=True).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()[:16]
@@ -336,93 +319,65 @@ def build_prompt(post: PostContext, image_count: int) -> str:
     )
 
 
-def build_contents(post: PostContext, images: Sequence[ImageInput]) -> list[Any]:
-    """Builds the request contents: a label and the image for each image, then the prompt.
+def build_content(post: PostContext, images: Sequence[ImageInput]) -> list[dict[str, Any]]:
+    """Builds the content blocks of the request: a label and the image for each image, then the prompt.
 
     Args:
         post: Text context of the post.
         images: The images, in the order in which they are numbered.
 
     Returns:
-        list: Strings and image parts for ``generate_content``.
+        list: Text and image blocks of the user message.
     """
-    contents: list[Any] = []
+    content: list[dict[str, Any]] = []
     for number, image in enumerate(images, start=1):
-        contents.append(_image_label(number, image))
-        contents.append(types.Part.from_bytes(data=image.jpeg, mime_type="image/jpeg"))
-    contents.append(build_prompt(post, len(images)))
-    return contents
+        content.append({"type": "text", "text": _image_label(number, image)})
+        content.append({"type": "image", "source": {
+            "type": "base64", "media_type": "image/jpeg", "data": base64.standard_b64encode(image.jpeg).decode("ascii"),
+        }})
+    content.append({"type": "text", "text": build_prompt(post, len(images))})
+    return content
 
 
-def _parse_duration_s(value: Any) -> Optional[float]:
-    """Parses a protobuf duration such as ``"43s"`` or ``"1.5s"``.
-
-    Args:
-        value: The duration string.
-
-    Returns:
-        Optional[float]: Seconds, or None if the value cannot be parsed.
-    """
-    if not isinstance(value, str):
-        return None
-    match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)s\s*", value)
-    return float(match.group(1)) if match else None
-
-
-def classify_quota_error(error: errors.APIError) -> tuple[bool, Optional[float]]:
-    """Reads the details of a 429 error.
+def rate_limit_wait_s(error: anthropic.RateLimitError) -> Optional[float]:
+    """Returns how long to wait after a 429 response.
 
     Args:
         error: The API error.
 
     Returns:
-        tuple[bool, Optional[float]]: Whether a per-day quota is exhausted, and
-        the suggested wait in seconds, if the response contains one.
+        Optional[float]: Seconds to wait, at most MAX_RATE_LIMIT_WAIT_S; None if the
+        monthly spend limit is reached, so that waiting does not help.
     """
-    body = error.details if isinstance(error.details, dict) else {}
-    error_body = body.get("error", {}) if isinstance(body.get("error"), dict) else {}
-    per_day = False
-    retry_after = None
-    for item in error_body.get("details") or []:
-        if not isinstance(item, dict):
-            continue
-        kind = str(item.get("@type", ""))
-        if kind.endswith("QuotaFailure"):
-            for violation in item.get("violations") or []:
-                if isinstance(violation, dict) and "PerDay" in str(violation.get("quotaId", "")):
-                    per_day = True
-        elif kind.endswith("RetryInfo"):
-            retry_after = _parse_duration_s(item.get("retryDelay"))
-    return per_day, retry_after
+    if error.error_code == "enforced_spend_limit_reached":
+        return None
+    try:
+        wait = float(error.response.headers.get("retry-after", ""))
+    except ValueError:
+        wait = DEFAULT_RATE_LIMIT_WAIT_S
+    return min(max(wait, 1.0), MAX_RATE_LIMIT_WAIT_S)
 
 
 def parse_response(response: Any) -> PostExtraction:
     """Validates a response and returns the extraction.
 
     Args:
-        response: The ``GenerateContentResponse``.
+        response: The ``Message`` returned by the API.
 
     Returns:
         PostExtraction: The validated model output.
 
     Raises:
-        _UnusableResponse: If the prompt was blocked, generation did not finish
-            normally, the text is empty, or the JSON does not match the schema.
+        _UnusableResponse: If the model refused the request, the output was cut off or
+            did not follow the schema, or the text is missing or invalid.
     """
-    feedback = getattr(response, "prompt_feedback", None)
-    if feedback is not None and getattr(feedback, "block_reason", None):
-        raise _UnusableResponse(f"prompt blocked ({feedback.block_reason})")
-    candidates = getattr(response, "candidates", None) or []
-    if not candidates:
-        raise _UnusableResponse("no candidates")
-    finish_reason = getattr(candidates[0], "finish_reason", None)
-    if finish_reason is not None and finish_reason != types.FinishReason.STOP:
-        raise _UnusableResponse(f"finish reason {finish_reason}")
-    text = getattr(response, "text", None)
-    if not text:
+    if response.stop_reason != "end_turn":
+        raise _UnusableResponse(f"stop reason {response.stop_reason}")
+    texts = [block.text for block in response.content if block.type == "text"]
+    if not texts:
         raise _UnusableResponse("empty response text")
     try:
-        return PostExtraction.model_validate_json(text)
+        return PostExtraction.model_validate_json(texts[-1])
     except ValidationError as e:
         raise _UnusableResponse(f"response failed validation ({e.error_count()} errors)") from e
 
@@ -609,8 +564,8 @@ def reference_text(post: PostContext, images: Sequence[ImageInput]) -> str:
     return "\n".join(piece for piece in pieces if piece)
 
 
-class GeminiExtractor:
-    """Sends the images of a post to Gemini and returns the cleaned outfits.
+class ClaudeExtractor:
+    """Sends the images of a post to Claude and returns the cleaned outfits.
 
     The extractor counts calls and tokens over a run and keeps a minimum
     interval between calls. It is synchronous; async callers use
@@ -631,8 +586,8 @@ class GeminiExtractor:
 
         Args:
             settings: The run settings.
-            client: A ``genai.Client`` or a compatible test double; created from
-                GEMINI_API_KEY if omitted.
+            client: An ``anthropic.Anthropic`` client or a compatible test double;
+                created from ANTHROPIC_API_KEY if omitted.
             sleep: Function used to wait; replaceable in tests.
             clock: Monotonic clock in seconds; replaceable in tests.
         """
@@ -641,17 +596,16 @@ class GeminiExtractor:
         self._sleep = sleep
         self._clock = clock
         self._last_call_at: Optional[float] = None
-        self._config = types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            response_mime_type="application/json",
-            response_schema=PostExtraction,
-            media_resolution=MEDIA_RESOLUTION,
-            # No tools are used; disabling automatic function calling also avoids an SDK warning per call
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-            thinking_config=(
-                types.ThinkingConfig(thinking_level=THINKING_LEVEL) if THINKING_LEVEL is not None else None
-            ),
-        )
+        # The instructions and the schema are the same in all requests of a run and are read from the prompt cache
+        self._request_options: dict[str, Any] = {
+            "model": settings.claude_model,
+            "max_tokens": MAX_OUTPUT_TOKENS,
+            "system": [{"type": "text", "text": SYSTEM_INSTRUCTION, "cache_control": {"type": "ephemeral"}}],
+            "output_config": {
+                "effort": EFFORT,
+                "format": {"type": "json_schema", "schema": anthropic.transform_schema(PostExtraction)},
+            },
+        }
         self.usage = UsageTotals()
 
     def extract(self, post: PostContext, images: Sequence[ImageInput]) -> ExtractionResult:
@@ -668,7 +622,7 @@ class GeminiExtractor:
             ValueError: If no images or too many images are passed.
             UnusableResponseError: If no usable response was obtained, also after splitting.
             TransientExtractionError: If a server error or timeout persisted.
-            RunStopError: If the quota, the call budget or a client error ends the run.
+            RunStopError: If the credit, the call budget or a client error ends the run.
         """
         if not images:
             raise ValueError("extract() needs at least one image")
@@ -735,7 +689,7 @@ class GeminiExtractor:
         Raises:
             _UnusableResponse: If the response cannot be used.
         """
-        response = self._generate(build_contents(post, images))
+        response = self._generate(build_content(post, images))
         return parse_response(response)
 
     def _wait_for_slot(self) -> None:
@@ -746,60 +700,58 @@ class GeminiExtractor:
         if remaining > 0:
             self._sleep(remaining)
 
-    def _generate(self, contents: list[Any]) -> Any:
-        """Calls the model with budget, pacing and quota handling.
+    def _generate(self, content: list[dict[str, Any]]) -> Any:
+        """Calls the model with budget, pacing and rate limit handling.
 
         Args:
-            contents: The request contents.
+            content: The content blocks of the user message.
 
         Returns:
-            The ``GenerateContentResponse``.
+            The ``Message`` returned by the API.
 
         Raises:
             CallBudgetExceededError: If the call budget of the run is used up.
-            QuotaExhaustedError: If the per-day quota is exhausted or the
-                per-minute quota does not recover.
-            FatalRequestError: For client errors other than 429.
-            TransientExtractionError: For server errors and timeouts.
+            QuotaExhaustedError: If the credit or spend limit is used up or a rate limit does not recover.
+            FatalRequestError: For other client errors.
+            TransientExtractionError: For server errors, timeouts and connection errors.
         """
-        quota_waits = 0
+        waits = 0
         while True:
-            if self.usage.calls >= self._settings.max_gemini_calls_per_run:
+            if self.usage.calls >= self._settings.max_claude_calls_per_run:
                 raise CallBudgetExceededError(
-                    f"MAX_GEMINI_CALLS_PER_RUN ({self._settings.max_gemini_calls_per_run}) reached"
+                    f"MAX_CLAUDE_CALLS_PER_RUN ({self._settings.max_claude_calls_per_run}) reached"
                 )
             self._wait_for_slot()
             self.usage.calls += 1
             try:
-                response = self._client.models.generate_content(
-                    model=self._settings.gemini_model, contents=contents, config=self._config
+                response = self._client.messages.create(
+                    messages=[{"role": "user", "content": content}], **self._request_options
                 )
-            except errors.ClientError as e:
-                if e.code != 429:
-                    raise FatalRequestError(f"Gemini rejected the request: {e}") from e
-                per_day, retry_after = classify_quota_error(e)
-                if per_day:
-                    raise QuotaExhaustedError(f"Per-day quota exhausted: {e.message}") from e
-                if quota_waits >= PER_MINUTE_QUOTA_RETRIES:
-                    raise QuotaExhaustedError(f"Quota still exhausted after {quota_waits} waits: {e.message}") from e
-                quota_waits += 1
-                wait = min(retry_after or DEFAULT_QUOTA_WAIT_S, MAX_QUOTA_WAIT_S)
-                logger.warning("Per-minute quota reached. Waiting %.0f s before retry %d.", wait, quota_waits)
+            except anthropic.RateLimitError as e:
+                wait = rate_limit_wait_s(e)
+                if wait is None:
+                    raise QuotaExhaustedError(f"Spend limit reached: {e.message}") from e
+                if waits >= RATE_LIMIT_RETRIES:
+                    raise QuotaExhaustedError(f"Rate limit still exceeded after {waits} waits: {e.message}") from e
+                waits += 1
+                logger.warning("Rate limit reached. Waiting %.0f s before retry %d.", wait, waits)
                 self._sleep(wait)
                 continue
-            except errors.ServerError as e:
-                raise TransientExtractionError(f"Gemini server error after retries: {e}") from e
-            except httpx.TransportError as e:
+            except anthropic.PaymentRequiredError as e:
+                raise QuotaExhaustedError(f"Credit used up or billing problem: {e.message}") from e
+            except (anthropic.InternalServerError, anthropic.RequestTimeoutError, anthropic.ConflictError) as e:
+                raise TransientExtractionError(f"Claude API error after retries: {e}") from e
+            except anthropic.APIStatusError as e:
+                raise FatalRequestError(f"The Claude API rejected the request: {e}") from e
+            except anthropic.APIConnectionError as e:
                 raise TransientExtractionError(f"Network error after retries: {e!r}") from e
             finally:
                 self._last_call_at = self._clock()
-            usage = getattr(response, "usage_metadata", None)
+            usage = response.usage
             self.usage.add(usage)
             logger.info(
-                "Gemini call %d: prompt %s tokens, output %s, thinking %s.",
-                self.usage.calls,
-                getattr(usage, "prompt_token_count", None),
-                getattr(usage, "candidates_token_count", None),
-                getattr(usage, "thoughts_token_count", None),
+                "Claude call %d: input %s tokens, cache write %s, cache read %s, output %s.",
+                self.usage.calls, usage.input_tokens, usage.cache_creation_input_tokens,
+                usage.cache_read_input_tokens, usage.output_tokens,
             )
             return response

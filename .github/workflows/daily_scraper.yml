@@ -65,7 +65,7 @@ jobs:
 
     - name: Execute Pipeline
       env:
-        GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       run: |
         case "$MODE" in
           normal) uv run python src/main.py ;;

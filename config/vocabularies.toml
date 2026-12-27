@@ -1,13 +1,13 @@
 # Fixed lists of values (vocabularies) of the extracted attributes, schema 2.x.
 #
 # The lists are slowly changing dimensions: values are added and retired over time, and the
-# history stays in this file. Gemini is offered the values without `retired`; records keep the
+# history stays in this file. Claude is offered the values without `retired`; records keep the
 # value that was offered when they were extracted. src/schema.py builds the response schema from
 # this file, so a change here changes the extraction hash of the following records.
 #
 # Rules:
 # - A value is never renamed and never reused for another meaning. A changed meaning needs a new value.
-# - added:   first day on which the value is offered to Gemini (records of schema 2.0 start on 2026-10-11).
+# - added:   first day on which the value is offered to the model (records of schema 2.0 start on 2026-10-11).
 # - retired: first day on which the value is no longer offered. The entry stays in the list.
 # - parent:  value of the same list that a new value refines (e.g. after splitting a value), so that
 #            series can be summed up to the earlier values.

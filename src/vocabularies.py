@@ -2,7 +2,7 @@
 Loads the fixed lists of values (vocabularies) from ``config/vocabularies.toml``.
 
 The lists are slowly changing dimensions: every value has the day from which
-it is offered to Gemini (``added``) and, once it is no longer offered, the day
+it is offered to the model (``added``) and, once it is no longer offered, the day
 of its retirement (``retired``). Retired values stay in the file, so the file
 documents which values were valid at any time. ``parent`` links a value to the
 value of the same list that it refines, so that series can be summed up to the
@@ -32,7 +32,7 @@ class VocabularyValue:
     """One value of a list.
 
     Attributes:
-        value (str): The value as offered to Gemini and stored in the records.
+        value (str): The value as offered to the model and stored in the records.
         added (date): First day on which the value is offered.
         retired (Optional[date]): First day on which the value is no longer offered; None while it is active.
         parent (Optional[str]): Value of the same list that this value refines.
@@ -46,7 +46,7 @@ class VocabularyValue:
 
     @property
     def active(self) -> bool:
-        """True while the value is offered to Gemini."""
+        """True while the value is offered to the model."""
         return self.retired is None
 
 
@@ -63,7 +63,7 @@ class Vocabulary:
 
     @property
     def active(self) -> tuple[str, ...]:
-        """The values that are offered to Gemini, in the order of the file."""
+        """The values that are offered to the model, in the order of the file."""
         return tuple(entry.value for entry in self.entries if entry.active)
 
     @property

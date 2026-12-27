@@ -8,11 +8,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
-# Model of the requests with Google Search (weekly source discovery, monthly vocabulary review). In November 2026
-# gemini-3.8-flash took two to five minutes per grounded request and often rejected requests for high demand;
-# gemini-3.5-flash-lite answered grounded requests in 20 to 60 seconds.
-DEFAULT_GEMINI_SEARCH_MODEL = "gemini-3.5-flash-lite"
+# Model of all requests: the extraction from the images, the weekly source discovery and the monthly vocabulary review
+DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-6"
 
 
 def _env_int(name: str, default: int) -> int:
@@ -60,11 +57,9 @@ class Settings:
     """Settings that can be changed per run without code changes.
 
     Attributes:
-        gemini_model (str): Gemini model id used for extraction; stored in every record.
-        gemini_search_model (str): Gemini model id used for the requests with Google Search
-            (source discovery and vocabulary review).
-        max_images_per_post (int): Maximum number of images sent to Gemini per post.
-        max_gemini_calls_per_run (int): Upper bound for Gemini calls in one run,
+        claude_model (str): Claude model id used for all requests; stored in every record.
+        max_images_per_post (int): Maximum number of images sent to Claude per post.
+        max_claude_calls_per_run (int): Upper bound for Claude calls in one run,
             including retries.
         max_posts_per_run (int): Maximum number of posts processed in one run.
         max_posts_per_source (int): Maximum number of posts per source in one run.
@@ -74,10 +69,9 @@ class Settings:
             unfinished posts are given up after this many days.
         output_dir (Path): Folder for records (``YYYY/MM/``) and state (``state/``).
     """
-    gemini_model: str = DEFAULT_GEMINI_MODEL
-    gemini_search_model: str = DEFAULT_GEMINI_SEARCH_MODEL
+    claude_model: str = DEFAULT_CLAUDE_MODEL
     max_images_per_post: int = 8
-    max_gemini_calls_per_run: int = 50
+    max_claude_calls_per_run: int = 50
     max_posts_per_run: int = 40
     max_posts_per_source: int = 3
     max_probation_posts_per_run: int = 10
@@ -97,10 +91,9 @@ class Settings:
             Settings: The settings for this run.
         """
         return cls(
-            gemini_model=os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL,
-            gemini_search_model=os.getenv("GEMINI_SEARCH_MODEL", "").strip() or DEFAULT_GEMINI_SEARCH_MODEL,
+            claude_model=os.getenv("CLAUDE_MODEL", "").strip() or DEFAULT_CLAUDE_MODEL,
             max_images_per_post=_env_int("MAX_IMAGES_PER_POST", cls.max_images_per_post),
-            max_gemini_calls_per_run=_env_int("MAX_GEMINI_CALLS_PER_RUN", cls.max_gemini_calls_per_run),
+            max_claude_calls_per_run=_env_int("MAX_CLAUDE_CALLS_PER_RUN", cls.max_claude_calls_per_run),
             max_posts_per_run=_env_int("MAX_POSTS_PER_RUN", cls.max_posts_per_run),
             max_posts_per_source=_env_int("MAX_POSTS_PER_SOURCE", cls.max_posts_per_source),
             max_probation_posts_per_run=_env_int("MAX_PROBATION_POSTS_PER_RUN", cls.max_probation_posts_per_run),

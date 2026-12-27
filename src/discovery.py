@@ -3,9 +3,9 @@ Weekly maintenance of the source registry.
 
 The weekly run
 1. re-checks the feeds of dormant and broken sources, so that they can return,
-2. asks Gemini with Google Search for the country and language of sources
+2. asks Claude with web search for the country and language of sources
    whose country was so far inferred only from the domain or the feed,
-3. asks Gemini with Google Search for new blogs, in up to SEARCHES_PER_WEEK
+3. asks Claude with web search for new blogs, in up to SEARCHES_PER_WEEK
    searches with successive focuses, starting with the focus of the week, and
    admits the candidates that pass the admission rules.
 
@@ -27,9 +27,8 @@ from pathlib import Path
 from typing import Any, Optional, TypeVar
 from urllib.parse import urlsplit
 
-import httpx
+import anthropic
 from dotenv import load_dotenv
-from google.genai import errors, types
 from pydantic import AliasChoices, BaseModel, Field, ValidationError
 
 from content import SHOP_DOMAINS, SOCIAL_DOMAINS
@@ -67,24 +66,21 @@ CANDIDATES_PER_SEARCH = 15
 MAX_ADMISSIONS_PER_WEEK = 10
 # Searches per weekly run, each with the next focus; together with the country lookups within MAX_DISCOVERY_CALLS
 SEARCHES_PER_WEEK = 4
-# Time budget of the weekly run: no Gemini request is started after it, so that the workflow commits the registry
-# before its timeout. A search with Google Search ends at the latest at the server deadline of five minutes.
+# Time budget of the weekly run: no search is started after it, so that the workflow commits the registry before
+# its timeout. A search takes at most MAX_SEARCH_CONTINUATIONS + 1 requests of SEARCH_REQUEST_TIMEOUT_S.
 MAINTENANCE_DEADLINE_MINUTES = 20
-# Retries of a search request. An overloaded model (503 "high demand") or a gateway error is answered within seconds
-# and is retried after about 10 and 20 seconds. A request that ran into the server deadline (504) is not retried: the
-# retry would take as long again.
-SEARCH_RETRY_ATTEMPTS = 3
-SEARCH_RETRY_STATUS_CODES = (408, 500, 502, 503)
-SEARCH_RETRY_INITIAL_DELAY_S = 10.0
-# Above the server deadline, so that a request that runs too long ends with the server's 504 and not with a client
-# timeout, which the SDK always retries
-SEARCH_REQUEST_TIMEOUT_MS = 330_000
+SEARCH_REQUEST_TIMEOUT_S = 300.0
 # Beginning of an answer that named no blog, kept in the run log
 ANSWER_EXCERPT_CHARS = 300
 RECHECK_WORKERS = 8
-# Google recommends MEDIUM or higher for requests with tools; lower levels can end the searches early. Set explicitly,
-# so that the default level of the configured model does not matter. At most 12 requests per week.
-SEARCH_THINKING_LEVEL = types.ThinkingLevel.MEDIUM
+# A search needs several steps; the lowest effort ends it early
+SEARCH_EFFORT = "medium"
+SEARCH_MAX_OUTPUT_TOKENS = 16_000
+# Web searches per request; every search is billed in addition to the tokens
+MAX_WEB_SEARCHES = 8
+# The API pauses a long search; the request is then continued at most this often
+MAX_SEARCH_CONTINUATIONS = 3
+SEARCH_TOOL: dict[str, Any] = {"type": "web_search_20260318", "name": "web_search", "max_uses": MAX_WEB_SEARCHES}
 # The focus changes every ISO week, to widen the sample beyond the US-centric legacy sources
 SEARCH_FOCUS = (
     "menswear and men's personal style",
@@ -101,9 +97,9 @@ SEARCH_FOCUS = (
     "modest fashion",
 )
 MAX_CANDIDATES_EVALUATED = 30
-# Hosts that are never personal blogs: platforms, magazines, newspapers and Gemini's citation redirects
+# Hosts that are never personal blogs: platforms, magazines and newspapers
 EXCLUDED_CANDIDATE_DOMAINS = SOCIAL_DOMAINS | SHOP_DOMAINS | frozenset({
-    "vertexaisearch.cloud.google.com", "google.com", "wikipedia.org", "reddit.com", "quora.com", "medium.com",
+    "google.com", "wikipedia.org", "reddit.com", "quora.com", "medium.com",
     "feedspot.com", "vogue.com", "vogue.co.uk", "elle.com", "harpersbazaar.com", "whowhatwear.com",
     "refinery29.com", "instyle.com", "glamour.com", "cosmopolitan.com", "marieclaire.com", "stylecaster.com",
     "thecut.com", "popsugar.com", "byrdie.com", "buzzfeed.com", "nytimes.com", "theguardian.com",
@@ -112,7 +108,7 @@ EXCLUDED_CANDIDATE_DOMAINS = SOCIAL_DOMAINS | SHOP_DOMAINS | frozenset({
 DOMAIN_PATTERN = re.compile(r"^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$")
 
 COUNTRY_PROMPT = """\
-For each of the following fashion blogs, find out in which country the author lives and in which language the blog is written. Use the blog's about page and other sources found with Google Search.
+For each of the following fashion blogs, find out in which country the author lives and in which language the blog is written. Use the blog's about page and other sources found with web search.
 
 Blogs:
 {domains}
@@ -121,7 +117,7 @@ Return only a JSON array without other text, with one object per blog:
 [{{"domain": "example.com", "country": "ISO 3166-1 alpha-2 code, or null if unknown", "language": "ISO 639-1 code, or null if unknown"}}]"""
 
 DISCOVERY_PROMPT = """\
-Use Google Search to find personal style blogs that published outfit posts with photos of the author's own outfits in {current_month} or {previous_month}. Search for example for "outfit of the day", "what I wore" or "outfit post" together with the focus.
+Use web search to find personal style blogs that published outfit posts with photos of the author's own outfits in {current_month} or {previous_month}. Search for example for "outfit of the day", "what I wore" or "outfit post" together with the focus.
 Focus: {focus}.
 
 Requirements:
@@ -139,39 +135,52 @@ COUNTRY_ALIASES = {"UK": "GB", "EL": "GR"}
 
 @dataclass(frozen=True)
 class SearchAnswer:
-    """Answer of a request with Google Search.
+    """Answer of a request with web search.
 
     Attributes:
         text (str): The answer text; empty if the model returned no text.
-        source_domains (tuple[str, ...]): Domains of the web pages that Google Search
-            returned for the answer, from the grounding metadata.
+        source_domains (tuple[str, ...]): Domains of the web pages that the answer cites.
     """
     text: str
     source_domains: tuple[str, ...] = ()
 
 
-def _source_domains(response: Any) -> tuple[str, ...]:
-    """Reads the domains of the search sources from a response's grounding metadata.
+def answer_text(content: Sequence[Any]) -> str:
+    """Joins the text that follows the last web search of a response.
 
-    The Gemini API gives the domain of a source as its title; titles that are
-    not domains are ignored.
+    Citations split an answer into several text blocks, and the model can write
+    text between two searches, which is not part of the answer.
 
     Args:
-        response: The ``GenerateContentResponse``.
+        content: The content blocks of the response.
+
+    Returns:
+        str: The answer; empty if no text follows the last search.
+    """
+    parts: list[str] = []
+    for block in content:
+        if block.type == "text":
+            parts.append(block.text)
+        elif block.type != "thinking":
+            parts.clear()
+    return "".join(parts)
+
+
+def _source_domains(content: Sequence[Any]) -> tuple[str, ...]:
+    """Reads the domains of the pages that a response cites.
+
+    Args:
+        content: The content blocks of the response.
 
     Returns:
         tuple[str, ...]: Domains without duplicates, in answer order.
     """
     domains: dict[str, None] = {}
-    for candidate in getattr(response, "candidates", None) or []:
-        metadata = getattr(candidate, "grounding_metadata", None)
-        for chunk in getattr(metadata, "grounding_chunks", None) or []:
-            web = getattr(chunk, "web", None)
-            for value in (getattr(web, "domain", None), getattr(web, "title", None)):
-                name = (value or "").strip().lower().removeprefix("www.")
-                if DOMAIN_PATTERN.match(name):
-                    domains.setdefault(name, None)
-                    break
+    for block in content:
+        for citation in getattr(block, "citations", None) or []:
+            name = (urlsplit(getattr(citation, "url", None) or "").hostname or "").lower().removeprefix("www.")
+            if DOMAIN_PATTERN.match(name):
+                domains.setdefault(name, None)
     return tuple(domains)
 
 
@@ -180,12 +189,13 @@ class DeadlineReachedError(RunStopError):
 
 
 class SearchModel:
-    """Gemini with Google Search grounding, for short JSON answers.
+    """Claude with the web search tool, for short JSON answers.
 
     Attributes:
-        model (str): The Gemini model id (``Settings.gemini_search_model``).
-        calls (int): Requests sent in this run.
-        durations (list[float]): Seconds per request, in order.
+        model (str): The Claude model id.
+        calls (int): Prompts sent in this run.
+        web_searches (int): Web searches of this run.
+        durations (list[float]): Seconds per prompt, in order.
     """
 
     def __init__(self, settings: Settings, client: Optional[Any] = None,
@@ -195,21 +205,20 @@ class SearchModel:
 
         Args:
             settings: The run settings.
-            client: A ``genai.Client`` or a compatible test double; created from GEMINI_API_KEY with the
-                retry rules of the search requests (SEARCH_RETRY_*), if omitted.
+            client: An ``anthropic.Anthropic`` client or a compatible test double; created from
+                ANTHROPIC_API_KEY if omitted.
             sleep: Function used to wait between calls; replaceable in tests.
             clock: Monotonic clock in seconds; replaceable in tests.
             deadline_s: Seconds after which no further request is started; None for no limit.
         """
-        self._client = client if client is not None else create_client(
-            attempts=SEARCH_RETRY_ATTEMPTS, status_codes=SEARCH_RETRY_STATUS_CODES,
-            initial_delay_s=SEARCH_RETRY_INITIAL_DELAY_S, timeout_ms=SEARCH_REQUEST_TIMEOUT_MS)
-        self.model = settings.gemini_search_model
+        self._client = client if client is not None else create_client(timeout_s=SEARCH_REQUEST_TIMEOUT_S)
+        self.model = settings.claude_model
         self._sleep = sleep
         self._clock = clock
         self._deadline_s = deadline_s
         self._deadline = clock() + deadline_s if deadline_s is not None else None
         self.calls = 0
+        self.web_searches = 0
         self.durations: list[float] = []
 
     @property
@@ -218,20 +227,21 @@ class SearchModel:
         return self.durations[-1] if self.durations else None
 
     def ask(self, prompt: str) -> SearchAnswer:
-        """Sends a prompt with Google Search enabled.
+        """Sends a prompt with the web search tool enabled.
 
         Args:
             prompt: The prompt.
 
         Returns:
-            SearchAnswer: The answer text and the domains of its search sources.
+            SearchAnswer: The answer text and the domains of the cited pages.
 
         Raises:
             DeadlineReachedError: If the time budget of the run is used up.
             CallBudgetExceededError: After MAX_DISCOVERY_CALLS calls.
-            QuotaExhaustedError: For 429 responses.
+            QuotaExhaustedError: If the credit, the spend limit or the rate limit is exhausted.
             FatalRequestError: For other client errors.
-            TransientExtractionError: For server errors and network errors after the SDK retries.
+            TransientExtractionError: For server errors and network errors after the SDK retries, and for an
+                incomplete answer.
         """
         if self._deadline is not None and self._clock() >= self._deadline:
             raise DeadlineReachedError(f"time budget of {self._deadline_s / 60:g} minutes used up")
@@ -240,25 +250,51 @@ class SearchModel:
         if self.calls:
             self._sleep(MIN_CALL_INTERVAL_S)
         self.calls += 1
-        config = types.GenerateContentConfig(
-            tools=[types.Tool(google_search=types.GoogleSearch())],
-            thinking_config=types.ThinkingConfig(thinking_level=SEARCH_THINKING_LEVEL),
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-        )
         started = self._clock()
         try:
-            response = self._client.models.generate_content(model=self.model, contents=prompt, config=config)
-        except errors.ClientError as e:
-            if e.code == 429:
-                raise QuotaExhaustedError(f"Gemini quota exhausted: {e.message}") from e
-            raise FatalRequestError(f"Gemini rejected the request: {e}") from e
-        except errors.ServerError as e:
-            raise TransientExtractionError(f"Gemini server error after retries: {e}") from e
-        except httpx.TransportError as e:
+            response = self._search(prompt)
+        except (anthropic.RateLimitError, anthropic.PaymentRequiredError) as e:
+            raise QuotaExhaustedError(f"Credit or rate limit exhausted: {e.message}") from e
+        except (anthropic.InternalServerError, anthropic.RequestTimeoutError, anthropic.ConflictError) as e:
+            raise TransientExtractionError(f"Claude API error after retries: {e}") from e
+        except anthropic.APIStatusError as e:
+            raise FatalRequestError(f"The Claude API rejected the request: {e}") from e
+        except anthropic.APIConnectionError as e:
             raise TransientExtractionError(f"Network error after retries: {e!r}") from e
         finally:
             self.durations.append(round(self._clock() - started, 1))
-        return SearchAnswer(text=getattr(response, "text", None) or "", source_domains=_source_domains(response))
+        if response.stop_reason != "end_turn":
+            raise TransientExtractionError(f"the search ended with the stop reason {response.stop_reason}")
+        return SearchAnswer(text=answer_text(response.content), source_domains=_source_domains(response.content))
+
+    def _search(self, prompt: str) -> Any:
+        """Sends the request and continues it when the API pauses the search.
+
+        Args:
+            prompt: The prompt.
+
+        Returns:
+            The last ``Message`` returned by the API.
+        """
+        today = datetime.now(timezone.utc).date().isoformat()
+        messages: list[dict[str, Any]] = [{"role": "user", "content": f"Today is {today}.\n\n{prompt}"}]
+        options: dict[str, Any] = {}
+        for _ in range(MAX_SEARCH_CONTINUATIONS + 1):
+            response = self._client.messages.create(
+                model=self.model, max_tokens=SEARCH_MAX_OUTPUT_TOKENS, output_config={"effort": SEARCH_EFFORT},
+                tools=[SEARCH_TOOL], messages=messages, **options)
+            usage = response.usage
+            searches = usage.server_tool_use.web_search_requests if usage.server_tool_use else 0
+            self.web_searches += searches
+            logger.info("Search %d: input %s tokens, cache write %s, cache read %s, output %s, web searches %s.",
+                        self.calls, usage.input_tokens, usage.cache_creation_input_tokens,
+                        usage.cache_read_input_tokens, usage.output_tokens, searches)
+            if response.stop_reason != "pause_turn":
+                break
+            messages.append({"role": "assistant", "content": response.content})
+            if response.container is not None:
+                options["container"] = response.container.id
+        return response
 
 
 class CountryAnswer(BaseModel):
@@ -382,10 +418,10 @@ def recheck_paused_sources(registry: SourceRegistry, today: date, fetch: Fetcher
 
 
 def lookup_countries(registry: SourceRegistry, model: Any, today: date) -> int:
-    """Asks Gemini for the country and language of sources not yet looked up.
+    """Asks Claude for the country and language of sources not yet looked up.
 
-    Sources whose country comes from Gemini are skipped, and so are sources
-    looked up within LOOKUP_REPEAT_DAYS, including those Gemini could not place.
+    Sources whose country comes from the model are skipped, and so are sources
+    looked up within LOOKUP_REPEAT_DAYS, including those the model could not place.
 
     Args:
         registry: The source registry.
@@ -444,7 +480,7 @@ def search_focuses(today: date, count: int = SEARCHES_PER_WEEK) -> list[str]:
 def discover_sources(registry: SourceRegistry, model: Any, today: date, fetch: Fetcher = http_get,
                      focuses: Optional[Sequence[str]] = None,
                      search_log: Optional[list[dict[str, Any]]] = None) -> Counter:
-    """Asks Gemini for new blogs and admits those that pass the admission rules.
+    """Asks Claude for new blogs and admits those that pass the admission rules.
 
     One search is sent per focus, until MAX_ADMISSIONS_PER_WEEK sources are
     admitted, the registry is full or MAX_DISCOVERY_CALLS is reached. A search
@@ -486,8 +522,8 @@ def _search(registry: SourceRegistry, model: Any, today: date, fetch: Fetcher, f
             summary: Counter, report: dict[str, Any]) -> int:
     """Sends one discovery search and evaluates its candidates.
 
-    Candidates are the blogs named in the answer and the domains of the search
-    results behind the answer. Every evaluated candidate is stored, also when it
+    Candidates are the blogs named in the answer and the domains of the pages
+    that the answer cites. Every evaluated candidate is stored, also when it
     is rejected, so that it is not proposed again. At most MAX_CANDIDATES_EVALUATED
     candidates are evaluated.
 
@@ -534,7 +570,7 @@ def _search(registry: SourceRegistry, model: Any, today: date, fetch: Fetcher, f
         logger.warning("Discovery answer without a JSON list (%s): %r", e, answer.text[:ANSWER_EXCERPT_CHARS])
         summary["answer without list"] += 1
         report["answer"] = answer.text[:ANSWER_EXCERPT_CHARS]
-    # The domains of the search results are candidates too, also when the answer text is unusable
+    # The domains of the cited pages are candidates too, also when the answer text is unusable
     proposed = set()
     for candidate in candidates:
         try:
@@ -623,11 +659,13 @@ def weekly_maintenance(settings: Settings, today: date, model: Any, fetch: Fetch
         summary["fatal"] = isinstance(e, FatalRequestError)
     summary["searches"] = searches
     registry.save()
-    summary["gemini_calls"] = model.calls
+    summary["model_calls"] = model.calls
+    if getattr(model, "web_searches", None):
+        summary["web_searches"] = model.web_searches
     if getattr(model, "model", None):
-        summary["gemini_model"] = model.model
+        summary["model"] = model.model
     if getattr(model, "durations", None):
-        summary["gemini_seconds"] = list(model.durations)
+        summary["model_seconds"] = list(model.durations)
     summary["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     append_run_log(settings.state_dir, summary)
     return summary
@@ -640,7 +678,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         argv: Arguments without the program name; None reads ``sys.argv``.
 
     Returns:
-        int: 0 on success, 1 if the Gemini API rejected requests, 2 if the API key is missing.
+        int: 0 on success, 1 if the Claude API rejected requests, 2 if the API key is missing.
     """
     parser = argparse.ArgumentParser(description="Weekly maintenance of the source registry.")
     parser.add_argument("--output-dir", type=Path,

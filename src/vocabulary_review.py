@@ -3,14 +3,14 @@ Monthly review of the fixed lists of values (``config/vocabularies.toml``).
 
 The review checks whether the lists are up to date, from two independent sources:
 
-1. Research: Gemini with Google Search checks each reviewed list against the
+1. Research: Claude with web search checks each reviewed list against the
    current fashion vocabulary. It proposes established or emerging terms that
-   are missing, and values that are no longer in use. Gemini classifies every
+   are missing, and values that are no longer in use. Claude classifies every
    outfit with the closest listed value, so terms that the lists lack do not
    show up in the data by themselves; the research looks for them outside the
    data. Each proposal must name at least MIN_RESEARCH_SOURCES sources from
    different domains.
-2. Data: the records of the last LOOKBACK_DAYS. The terms that Gemini named as
+2. Data: the records of the last LOOKBACK_DAYS. The terms that the model named as
    missing (``unlisted_values``), aesthetics outside the list
    (``aesthetic_other``) and descriptions of garments of the type "Other" are
    counted per outfit and source and given to the research as hints. The
@@ -61,8 +61,6 @@ MIN_RESEARCH_SOURCES = 2
 # A proposed addition with sources from fewer domains is searched once more for further sources, in one request per
 # group of lists, up to this number of pages per term
 MAX_CHECKED_SOURCES = 4
-# Hosts of links that do not name the source page (Gemini's citation redirects); they do not count as sources
-UNNAMED_SOURCE_HOSTS = frozenset({"vertexaisearch.cloud.google.com"})
 MAX_PROPOSALS_PER_LIST = 3
 MAX_VALUE_CHARS = 40
 # A value with this share of the observations of its list is reported as a candidate for a split
@@ -84,12 +82,12 @@ LIST_GROUPS: dict[str, tuple[str, ...]] = {
                         "hair_finish", "makeup_style"),
 }
 RESEARCH_PROMPT = """\
-You maintain the fixed lists of values of a dataset of outfits from personal style blogs worldwide. Gemini \
+You maintain the fixed lists of values of a dataset of outfits from personal style blogs worldwide. Claude \
 classifies every outfit photo with one value of each list. The dataset is collected for many years, so the lists \
 must contain the terms that are established in fashion today and the terms that are clearly emerging, and the \
 lists are reviewed every month. Today is {today}.
 
-Check these lists ({group}) with Google Search:
+Check these lists ({group}) with web search:
 {lists}
 
 Propose changes only where a list is out of date:
@@ -111,7 +109,7 @@ Return only a JSON array, without other text, or [] if all lists are up to date:
 
 
 SOURCE_CHECK_PROMPT = """\
-Use Google Search to find web pages that use each of the following fashion terms in the given meaning, for example \
+Use web search to find web pages that use each of the following fashion terms in the given meaning, for example \
 in fashion magazines, trend reports, retailer category pages or fashion glossaries.
 
 Terms:
@@ -216,10 +214,10 @@ class ReviewResult:
         additions (list[Addition]): Values added to the lists.
         retirements (list[Proposal]): Proposed retirements (reported only).
         rejected (list[tuple[Proposal, str]]): Research proposals that failed a rule, with the reason.
-        research_requests (int): Research requests sent to Gemini, one per group of lists.
-        source_checks (int): Requests sent to Gemini for further sources of proposed additions.
+        research_requests (int): Research requests sent to Claude, one per group of lists.
+        source_checks (int): Requests sent to Claude for further sources of proposed additions.
         research_error (Optional[str]): Why the research stopped early, if it did.
-        research_model (Optional[str]): Gemini model id of the research, if known.
+        research_model (Optional[str]): Claude model id of the research, if known.
         research_seconds (list[float]): Seconds per research request, including failed ones.
     """
     additions: list[Addition] = field(default_factory=list)
@@ -390,7 +388,7 @@ def build_prompt(group: str, list_names: Sequence[str], vocabularies: dict[str, 
                          f"refine it (with it as parent).")
     hint_text = ""
     if hints:
-        hint_text = ("\nHints from the dataset of the last {days} days (terms that Gemini named as missing, and "
+        hint_text = ("\nHints from the dataset of the last {days} days (terms that the model named as missing, and "
                      "values that cover most outfits). Check them like other candidates:\n").format(days=LOOKBACK_DAYS)
         hint_text += "\n".join(hints) + "\n"
     return RESEARCH_PROMPT.format(
@@ -409,7 +407,7 @@ def _domain(url: str) -> Optional[str]:
 
 
 def source_domains(sources: Iterable[str]) -> set[str]:
-    """Returns the domains of the source URLs that name a page, without Gemini's citation redirects.
+    """Returns the domains of the source URLs.
 
     Args:
         sources: Source URLs of a proposal.
@@ -417,7 +415,7 @@ def source_domains(sources: Iterable[str]) -> set[str]:
     Returns:
         set[str]: The domains.
     """
-    return {domain for domain in map(_domain, sources) if domain and domain not in UNNAMED_SOURCE_HOSTS}
+    return {domain for domain in map(_domain, sources) if domain}
 
 
 def check_proposal(proposal: Proposal, allowed_lists: Sequence[str], vocabularies: dict[str, Vocabulary],
@@ -481,7 +479,7 @@ def build_source_check_prompt(proposals: Sequence[Proposal]) -> str:
 
 
 def add_sources(model: Any, proposals: list[Proposal], short: Sequence[Proposal]) -> list[Proposal]:
-    """Asks Gemini with Google Search for further sources of the proposals with too few sources.
+    """Asks Claude with web search for further sources of the proposals with too few sources.
 
     Args:
         model: A ``SearchModel`` or a test double with ``ask(prompt)``.
@@ -515,7 +513,7 @@ def add_sources(model: Any, proposals: list[Proposal], short: Sequence[Proposal]
 
 def research(model: Any, vocabularies: dict[str, Vocabulary], signals: DataSignals, today: date,
              result: ReviewResult) -> None:
-    """Asks Gemini with Google Search whether the reviewed lists are up to date, one request per group.
+    """Asks Claude with web search whether the reviewed lists are up to date, one request per group.
 
     Proposed additions that break no rule except the number of source domains are searched once more for
     further sources, in one request per group. Valid additions and retirements are added to ``result``;
@@ -696,7 +694,7 @@ def build_report(result: ReviewResult, signals: DataSignals, vocabularies: dict[
     checks = ""
     if result.source_checks:
         checks = f" and {result.source_checks} source check{'s' if result.source_checks > 1 else ''}"
-    research_state = (f"{result.research_requests} research requests{checks} with Google Search" if research_enabled
+    research_state = (f"{result.research_requests} research requests{checks} with web search" if research_enabled
                       else "research turned off")
     details = [f"`{result.research_model}`"] if result.research_model else []
     if result.research_seconds:
@@ -802,7 +800,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Monthly review of the fixed lists of values.")
     parser.add_argument("--report", type=Path, required=True, help="file for the Markdown report")
     parser.add_argument("--data-dir", type=Path, help="root folder of the records (default: the dataset folder)")
-    parser.add_argument("--no-research", action="store_true", help="review the data only, without Gemini")
+    parser.add_argument("--no-research", action="store_true", help="review the data only, without Claude")
     args = parser.parse_args(argv)
     load_dotenv()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")

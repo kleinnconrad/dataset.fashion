@@ -1,25 +1,27 @@
-"""Tests for the Gemini extraction in src/extraction.py, with a fake client."""
+"""Tests for the extraction with Claude in src/extraction.py, with a fake client."""
+import base64
 import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Optional
 
+import anthropic
+import httpx2
 import pytest
-from google.genai import errors, types
 
 from extraction import (
     MIN_CALL_INTERVAL_S,
     CallBudgetExceededError,
+    ClaudeExtractor,
     FatalRequestError,
-    GeminiExtractor,
     ImageInput,
     PostContext,
     QuotaExhaustedError,
     TransientExtractionError,
     UnusableResponseError,
-    build_contents,
-    classify_quota_error,
+    build_content,
     extraction_hash,
+    rate_limit_wait_s,
 )
 from settings import Settings
 
@@ -44,75 +46,63 @@ def make_response(
     payload: Optional[dict[str, Any]] = None,
     *,
     text: Optional[str] = None,
-    finish_reason: str = "STOP",
-    block_reason: Optional[str] = None,
+    stop_reason: str = "end_turn",
 ) -> SimpleNamespace:
-    """Builds an object with the attributes of a GenerateContentResponse."""
+    """Builds an object with the attributes of a Message; without payload and text it has no text block."""
     if payload is not None:
         text = json.dumps(payload)
+    content = [SimpleNamespace(type="thinking", thinking="")]
+    if text is not None:
+        content.append(SimpleNamespace(type="text", text=text))
     return SimpleNamespace(
-        text=text,
-        prompt_feedback=SimpleNamespace(block_reason=block_reason) if block_reason else None,
-        candidates=[] if block_reason else [SimpleNamespace(finish_reason=finish_reason)],
-        usage_metadata=SimpleNamespace(
-            prompt_token_count=1000, candidates_token_count=200, thoughts_token_count=50, total_token_count=1250
-        ),
+        content=content,
+        stop_reason=stop_reason,
+        usage=SimpleNamespace(input_tokens=600, cache_creation_input_tokens=0, cache_read_input_tokens=400,
+                              output_tokens=250, output_tokens_details=SimpleNamespace(thinking_tokens=50)),
     )
 
 
-def quota_error(per_day: bool, retry_delay: Optional[str] = None) -> errors.ClientError:
-    """Builds a 429 error as returned by the Gemini API."""
-    quota_id = "GenerateRequestsPerDayPerProjectPerModel-FreeTier" if per_day else "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"
-    details: list[dict[str, Any]] = [
-        {"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaId": quota_id}]}
-    ]
-    if retry_delay:
-        details.append({"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": retry_delay})
-    body = {"error": {"code": 429, "message": "Quota exceeded", "status": "RESOURCE_EXHAUSTED", "details": details}}
-    return errors.ClientError(429, body)
+def api_error(kind: type[anthropic.APIStatusError], status: int, headers: Optional[dict[str, str]] = None,
+              error_code: Optional[str] = None) -> anthropic.APIStatusError:
+    """Builds an error as raised by the SDK."""
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    body = {"type": "error", "error": {"type": "error", "message": "message", "details": {"error_code": error_code}}}
+    return kind("message", response=httpx2.Response(status, headers=headers or {}, request=request), body=body)
 
 
-class FakeModels:
-    """Returns prepared responses or raises prepared errors, in order."""
+class FakeClient:
+    """Test double for the client of the Claude API: returns prepared responses or raises prepared errors, in order."""
 
     def __init__(self, outcomes: list[Any]) -> None:
         self.outcomes = list(outcomes)
-        self.requests: list[list[Any]] = []
-        self.configs: list[Any] = []
+        self.requests: list[dict[str, Any]] = []
+        self.messages = SimpleNamespace(create=self._create)
 
-    def generate_content(self, *, model: str, contents: list[Any], config: Any) -> Any:
-        self.requests.append(contents)
-        self.configs.append(config)
+    def _create(self, **request: Any) -> Any:
+        self.requests.append(request)
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
 
 
-class FakeClient:
-    """Test double for genai.Client."""
-
-    def __init__(self, outcomes: list[Any]) -> None:
-        self.models = FakeModels(outcomes)
-
-
-def make_extractor(outcomes: list[Any], max_calls: int = 10) -> tuple[GeminiExtractor, FakeClient, list[float]]:
+def make_extractor(outcomes: list[Any], max_calls: int = 10) -> tuple[ClaudeExtractor, FakeClient, list[float]]:
     """Creates an extractor with a fake client, a fixed clock and recorded sleeps."""
     client = FakeClient(outcomes)
     sleeps: list[float] = []
-    settings = Settings(gemini_model="test-model", max_images_per_post=8, max_gemini_calls_per_run=max_calls)
-    extractor = GeminiExtractor(settings, client=client, sleep=sleeps.append, clock=lambda: 100.0)
+    settings = Settings(claude_model="test-model", max_images_per_post=8, max_claude_calls_per_run=max_calls)
+    extractor = ClaudeExtractor(settings, client=client, sleep=sleeps.append, clock=lambda: 100.0)
     return extractor, client, sleeps
 
 
-def test_contents_alternate_labels_and_images_and_end_with_the_prompt() -> None:
-    contents = build_contents(POST, IMAGES[:2])
-    assert contents[0] == 'Image 1 (alt text: "Photo 1"):'
-    assert isinstance(contents[1], types.Part)
-    assert contents[1].inline_data.mime_type == "image/jpeg"
-    assert contents[2] == 'Image 2 (alt text: "Photo 2"):'
-    prompt = contents[-1]
-    assert len(contents) == 5
+def test_content_alternates_labels_and_images_and_ends_with_the_prompt() -> None:
+    content = build_content(POST, IMAGES[:2])
+    assert content[0] == {"type": "text", "text": 'Image 1 (alt text: "Photo 1"):'}
+    assert content[1]["source"] == {"type": "base64", "media_type": "image/jpeg",
+                                    "data": base64.b64encode(b"jpeg-1").decode("ascii")}
+    assert content[2]["text"] == 'Image 2 (alt text: "Photo 2"):'
+    prompt = content[-1]["text"]
+    assert len(content) == 5
     assert "The 2 images above" in prompt
     assert "Tags: Outfits, Fall" in prompt
     assert "My new coat is from Everlane." in prompt
@@ -165,10 +155,10 @@ def half_payloads() -> tuple[dict[str, Any], dict[str, Any]]:
     return first_half, second_half
 
 
-def test_blocked_response_is_retried_with_the_images_split() -> None:
+def test_refused_response_is_retried_with_the_images_split() -> None:
     first_half, second_half = half_payloads()
     extractor, client, _ = make_extractor([
-        make_response(block_reason="SAFETY"),
+        make_response(stop_reason="refusal"),
         make_response(first_half),
         make_response(second_half),
     ])
@@ -176,7 +166,7 @@ def test_blocked_response_is_retried_with_the_images_split() -> None:
     assert result.split
     assert [outfit.image_indexes for outfit in result.extraction.outfits] == [[1, 2], [4]]
     assert [item.index for item in result.extraction.rejected_images] == [3]
-    assert [len(request) for request in client.models.requests] == [9, 5, 5]
+    assert [len(request["messages"][0]["content"]) for request in client.requests] == [9, 5, 5]
 
 
 def test_failed_half_is_reported_as_unusable() -> None:
@@ -184,7 +174,7 @@ def test_failed_half_is_reported_as_unusable() -> None:
     extractor, _, _ = make_extractor([
         make_response(text="not json"),
         make_response(first_half),
-        make_response(fixture_payload(), finish_reason="SAFETY"),
+        make_response(fixture_payload(), stop_reason="max_tokens"),
     ])
     result = extractor.extract(POST, IMAGES)
     assert result.unusable_indexes == [3, 4]
@@ -193,55 +183,62 @@ def test_failed_half_is_reported_as_unusable() -> None:
 
 
 def test_both_halves_unusable_raises() -> None:
-    extractor, _, _ = make_extractor([make_response(block_reason="OTHER")] * 3)
+    extractor, _, _ = make_extractor([make_response(stop_reason="refusal")] * 3)
     with pytest.raises(UnusableResponseError):
         extractor.extract(POST, IMAGES)
 
 
 def test_single_image_is_not_split() -> None:
-    extractor, _, _ = make_extractor([make_response(text="")])
+    extractor, _, _ = make_extractor([make_response()])
     with pytest.raises(UnusableResponseError):
         extractor.extract(POST, IMAGES[:1])
     assert extractor.usage.calls == 1
 
 
-def test_per_day_quota_stops_the_run() -> None:
-    extractor, _, _ = make_extractor([quota_error(per_day=True)])
+@pytest.mark.parametrize("error", [
+    api_error(anthropic.RateLimitError, 429, error_code="enforced_spend_limit_reached"),
+    api_error(anthropic.PaymentRequiredError, 402),
+])
+def test_exhausted_credit_stops_the_run(error: Exception) -> None:
+    extractor, _, _ = make_extractor([error])
     with pytest.raises(QuotaExhaustedError):
         extractor.extract(POST, IMAGES)
     assert extractor.usage.calls == 1
 
 
-def test_per_minute_quota_waits_and_retries() -> None:
-    extractor, _, sleeps = make_extractor([quota_error(per_day=False, retry_delay="7s"), make_response(fixture_payload())])
+def test_rate_limit_waits_and_retries() -> None:
+    extractor, _, sleeps = make_extractor([api_error(anthropic.RateLimitError, 429, {"retry-after": "7"}),
+                                           make_response(fixture_payload())])
     result = extractor.extract(POST, IMAGES)
     assert len(result.extraction.outfits) == 2
     assert 7.0 in sleeps
     assert extractor.usage.calls == 2
 
 
-def test_per_minute_quota_gives_up_after_three_waits() -> None:
-    extractor, _, _ = make_extractor([quota_error(per_day=False)] * 4)
+def test_rate_limit_gives_up_after_three_waits() -> None:
+    extractor, _, _ = make_extractor([api_error(anthropic.RateLimitError, 429)] * 4)
     with pytest.raises(QuotaExhaustedError):
         extractor.extract(POST, IMAGES)
     assert extractor.usage.calls == 4
 
 
 def test_call_budget_stops_the_run() -> None:
-    extractor, _, _ = make_extractor([make_response(block_reason="SAFETY")], max_calls=1)
+    extractor, _, _ = make_extractor([make_response(stop_reason="refusal")], max_calls=1)
     with pytest.raises(CallBudgetExceededError):
         extractor.extract(POST, IMAGES)
 
 
-def test_client_error_other_than_429_is_fatal() -> None:
-    error = errors.ClientError(400, {"error": {"code": 400, "message": "Invalid schema", "status": "INVALID_ARGUMENT"}})
-    extractor, _, _ = make_extractor([error])
+def test_rejected_request_is_fatal() -> None:
+    extractor, _, _ = make_extractor([api_error(anthropic.BadRequestError, 400)])
     with pytest.raises(FatalRequestError):
         extractor.extract(POST, IMAGES)
 
 
-def test_server_error_is_transient() -> None:
-    error = errors.ServerError(503, {"error": {"code": 503, "message": "Overloaded", "status": "UNAVAILABLE"}})
+@pytest.mark.parametrize("error", [
+    api_error(anthropic.OverloadedError, 529),
+    anthropic.APITimeoutError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")),
+])
+def test_server_and_network_errors_are_transient(error: Exception) -> None:
     extractor, _, _ = make_extractor([error])
     with pytest.raises(TransientExtractionError):
         extractor.extract(POST, IMAGES)
@@ -261,22 +258,25 @@ def test_too_many_images_are_rejected() -> None:
         extractor.extract(POST, IMAGES * 3)
 
 
-def test_classify_quota_error_reads_retry_delay() -> None:
-    assert classify_quota_error(quota_error(per_day=False, retry_delay="1.5s")) == (False, 1.5)
-    assert classify_quota_error(quota_error(per_day=True)) == (True, None)
+def test_rate_limit_wait_is_bounded_and_none_at_the_spend_limit() -> None:
+    assert rate_limit_wait_s(api_error(anthropic.RateLimitError, 429, {"retry-after": "1.5"})) == 1.5
+    assert rate_limit_wait_s(api_error(anthropic.RateLimitError, 429, {"retry-after": "9000"})) == 120.0
+    assert rate_limit_wait_s(api_error(anthropic.RateLimitError, 429, error_code="enforced_spend_limit_reached")) is None
 
 
-def test_requests_set_a_thinking_level_and_no_sampling_values() -> None:
-    extractor, _, _ = make_extractor([])
-    config = extractor._config
+def test_requests_set_the_effort_the_schema_and_no_sampling_values() -> None:
+    extractor, client, _ = make_extractor([make_response(fixture_payload())])
+    extractor.extract(POST, IMAGES)
 
-    assert config.thinking_config.thinking_level == types.ThinkingLevel.LOW
-    assert config.thinking_config.thinking_budget is None
-    assert config.temperature is None
-    assert config.media_resolution == types.MediaResolution.MEDIA_RESOLUTION_HIGH
+    request = client.requests[0]
+    assert request["model"] == "test-model"
+    assert request["output_config"]["effort"] == "low"
+    assert request["output_config"]["format"]["type"] == "json_schema"
+    assert request["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert not {"temperature", "top_p", "top_k", "thinking"} & request.keys()
 
 
 def test_extraction_hash_depends_on_the_model() -> None:
-    first = extraction_hash(Settings(gemini_model="model-a"))
-    assert first == extraction_hash(Settings(gemini_model="model-a"))
-    assert first != extraction_hash(Settings(gemini_model="model-b"))
+    first = extraction_hash(Settings(claude_model="model-a"))
+    assert first == extraction_hash(Settings(claude_model="model-a"))
+    assert first != extraction_hash(Settings(claude_model="model-b"))

@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import anthropic
 import pytest
-from google.genai import _transformers
 from pydantic import ValidationError
 
 from schema import (
@@ -76,26 +76,28 @@ def test_garment_types_are_unique_across_categories() -> None:
     assert len(GARMENT_CATEGORY_BY_TYPE) == type_count
 
 
-def _collect_properties(schema: Any, path: str = "") -> list[tuple[str, Any]]:
-    """Returns all object properties of a converted schema with their paths."""
+def _collect_properties(schema: dict[str, Any], definitions: dict[str, Any], path: str = "") -> list[tuple[str, Any]]:
+    """Returns all object properties of a JSON schema with their paths."""
     found = []
-    for name, prop in (schema.properties or {}).items():
+    if "$ref" in schema:
+        schema = definitions[schema["$ref"].rsplit("/", 1)[-1]]
+    for name, prop in schema.get("properties", {}).items():
         found.append((f"{path}.{name}", prop))
-        found.extend(_collect_properties(prop, f"{path}.{name}"))
-    if schema.items is not None:
-        found.extend(_collect_properties(schema.items, f"{path}[]"))
+        found.extend(_collect_properties(prop, definitions, f"{path}.{name}"))
+    if "items" in schema:
+        found.extend(_collect_properties(schema["items"], definitions, f"{path}[]"))
     return found
 
 
-def test_sdk_conversion_keeps_descriptions_and_enums() -> None:
-    # Private SDK function: this test catches conversion changes after dependency updates
-    converted = _transformers.t_schema(None, PostExtraction)
-    properties = _collect_properties(converted)
-    missing = [path for path, prop in properties if not prop.description]
+def test_the_schema_of_the_requests_keeps_descriptions_and_enums() -> None:
+    # Catches changes of the conversion after dependency updates
+    converted = anthropic.transform_schema(PostExtraction)
+    properties = _collect_properties(converted, converted["$defs"])
+    missing = [path for path, prop in properties if not prop.get("description")]
     assert not missing, f"Properties without description: {missing}"
     garment_type = dict(properties)[".outfits[].garments[].garment_type"]
-    assert len(garment_type.enum) == len(GARMENT_CATEGORY_BY_TYPE)
-    assert converted.property_ordering[0] == "visual_analysis"
+    assert len(garment_type["enum"]) == len(GARMENT_CATEGORY_BY_TYPE)
+    assert next(iter(converted["properties"])) == "visual_analysis"
 
 
 def test_schema_snapshot_matches_version() -> None:

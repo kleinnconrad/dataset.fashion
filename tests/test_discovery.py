@@ -3,17 +3,14 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Optional
 
+import anthropic
+import httpx2
 import pytest
-from google.genai import errors, types
 
 import discovery as discovery_module
 from discovery import (
-    SEARCH_REQUEST_TIMEOUT_MS,
-    SEARCH_RETRY_ATTEMPTS,
-    SEARCH_RETRY_INITIAL_DELAY_S,
-    SEARCH_RETRY_STATUS_CODES,
     DeadlineReachedError,
     SearchAnswer,
     SearchModel,
@@ -30,9 +27,8 @@ from extraction import (
     FatalRequestError,
     QuotaExhaustedError,
     TransientExtractionError,
-    create_client,
 )
-from settings import DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_SEARCH_MODEL, Settings
+from settings import DEFAULT_CLAUDE_MODEL, Settings
 from sources import SourceEntry, SourceRegistry
 from state import RUN_LOG_FILE
 
@@ -141,7 +137,7 @@ def test_discovery_admits_and_records_candidates(tmp_path: Path, web: Any, rss: 
         {"post_url": "https://new.example/2026/10/fall-look/", "country": "SE", "language": "sv"},
         {"homepage": "https://www.known.example/", "country": "US"},
         {"homepage": "https://www.instagram.com/someone/"},
-        {"homepage": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"},
+        {"homepage": "https://www.google.com/search?q=outfit"},
         {"homepage": "https://nofeed.example/"},
         {"homepage": "not a url"},
     ]])
@@ -167,14 +163,20 @@ def test_search_sources_are_candidates_without_a_list(tmp_path: Path, web: Any, 
     assert registry.get("grounded.example").country_basis != "model"
 
 
-def test_source_domains_come_from_the_grounding_metadata() -> None:
-    def chunk(title: Any) -> SimpleNamespace:
-        return SimpleNamespace(web=SimpleNamespace(domain=None, title=title, uri="https://vertexaisearch.cloud.google.com/x"))
+def test_source_domains_come_from_the_citations() -> None:
+    def block(*urls: Any) -> SimpleNamespace:
+        return SimpleNamespace(type="text", text="", citations=[SimpleNamespace(url=url) for url in urls])
 
-    metadata = SimpleNamespace(grounding_chunks=[chunk("WWW.Petite-Style.com"), chunk("My October outfits"),
-                                                 chunk("petite-style.com"), SimpleNamespace(web=None), chunk(None)])
-    response = SimpleNamespace(candidates=[SimpleNamespace(grounding_metadata=metadata)])
-    assert discovery_module._source_domains(response) == ("petite-style.com",)
+    content = [SimpleNamespace(type="web_search_tool_result"), SimpleNamespace(type="text", text="", citations=None),
+               block("https://WWW.Petite-Style.com/october", None, "not a url"), block("https://petite-style.com/")]
+    assert discovery_module._source_domains(content) == ("petite-style.com",)
+
+
+def test_answer_text_starts_after_the_last_search() -> None:
+    content = [SimpleNamespace(type="text", text="Searching [1]."), SimpleNamespace(type="web_search_tool_result"),
+               SimpleNamespace(type="thinking"), SimpleNamespace(type="text", text='[{"a"'),
+               SimpleNamespace(type="text", text=": 1}]")]
+    assert discovery_module.answer_text(content) == '[{"a": 1}]'
 
 
 @pytest.mark.parametrize(
@@ -268,7 +270,7 @@ def test_weekly_maintenance_saves_and_logs(tmp_path: Path, web: Any, rss: Any) -
     web.add_feed("https://beta.example/feed/", recent_feed(rss, "beta.example", [200]))
     model = FakeSearchModel([[{"domain": "alpha.example", "country": "AU"}], [], [], [], []])
     summary = weekly_maintenance(settings, TODAY, model, web)
-    assert summary["countries_set"] == 1 and summary["candidates"] == {} and summary["gemini_calls"] == 5
+    assert summary["countries_set"] == 1 and summary["candidates"] == {} and summary["model_calls"] == 5
     assert [search["focus"] for search in summary["searches"]] == search_focuses(TODAY)
     assert summary["searches"][0] == {"focus": weekly_focus(TODAY), "candidates": 0, "admitted": [], "answer": "[]"}
     assert SourceRegistry.load(settings.state_dir).get("alpha.example").country == "AU"
@@ -285,32 +287,48 @@ def test_quota_stop_keeps_the_rechecked_registry(tmp_path: Path, web: Any, rss: 
     assert SourceRegistry.load(settings.state_dir).get("sleepy.example").status == "active"
 
 
+def api_error(kind: type[anthropic.APIStatusError], status: int, headers: Optional[dict[str, str]] = None,
+              error_code: Optional[str] = None) -> anthropic.APIStatusError:
+    """Builds an error as raised by the SDK."""
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    body = {"type": "error", "error": {"type": "error", "message": "message", "details": {"error_code": error_code}}}
+    return kind("message", response=httpx2.Response(status, headers=headers or {}, request=request), body=body)
+
+
+def search_response(text: str, stop_reason: str = "end_turn", container: Optional[str] = None) -> SimpleNamespace:
+    """Builds an object with the attributes of a Message after one web search."""
+    return SimpleNamespace(
+        content=[SimpleNamespace(type="web_search_tool_result", content=[]), SimpleNamespace(type="text", text=text)],
+        stop_reason=stop_reason, container=SimpleNamespace(id=container) if container else None,
+        usage=SimpleNamespace(input_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=0,
+                              output_tokens=1, server_tool_use=SimpleNamespace(web_search_requests=2)))
+
+
 class FakeClient:
-    """Test double for genai.Client that raises a prepared error or returns a text."""
+    """Test double for the client of the Claude API that raises a prepared error or returns prepared answers."""
 
-    def __init__(self, outcome: Any) -> None:
-        self.models = SimpleNamespace(generate_content=self.generate_content)
-        self.outcome = outcome
-        self.configs: list[Any] = []
-        self.model_ids: list[str] = []
+    def __init__(self, *outcomes: Any) -> None:
+        self.messages = SimpleNamespace(create=self.create)
+        self.outcomes = list(outcomes)
+        self.requests: list[dict[str, Any]] = []
 
-    def generate_content(self, *, model: str, contents: str, config: Any) -> Any:
-        self.configs.append(config)
-        self.model_ids.append(model)
-        if isinstance(self.outcome, Exception):
-            raise self.outcome
-        return SimpleNamespace(text=self.outcome)
+    def create(self, **request: Any) -> Any:
+        self.requests.append({**request, "messages": list(request["messages"])})
+        # The last outcome is repeated
+        outcome = self.outcomes.pop(0) if len(self.outcomes) > 1 else self.outcomes[0]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return search_response(outcome) if isinstance(outcome, str) else outcome
 
 
 @pytest.mark.parametrize(
     ("outcome", "expected"),
     [
-        (errors.ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}}),
-         QuotaExhaustedError),
-        (errors.ClientError(400, {"error": {"code": 400, "message": "bad", "status": "INVALID_ARGUMENT"}}),
-         FatalRequestError),
-        (errors.ServerError(503, {"error": {"code": 503, "message": "busy", "status": "UNAVAILABLE"}}),
-         TransientExtractionError),
+        (api_error(anthropic.RateLimitError, 429), QuotaExhaustedError),
+        (api_error(anthropic.PaymentRequiredError, 402), QuotaExhaustedError),
+        (api_error(anthropic.BadRequestError, 400), FatalRequestError),
+        (api_error(anthropic.OverloadedError, 529), TransientExtractionError),
+        (search_response("[", stop_reason="max_tokens"), TransientExtractionError),
     ],
 )
 def test_search_model_maps_api_errors(outcome: Exception, expected: type) -> None:
@@ -329,12 +347,27 @@ def test_search_model_call_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     assert sleeps == []
 
 
-def test_search_model_sets_a_thinking_level_and_no_temperature() -> None:
+def test_search_model_sends_the_model_the_effort_and_the_search_tool() -> None:
     client = FakeClient("[]")
-    SearchModel(Settings(), client=client, sleep=lambda s: None).ask("prompt")
+    model = SearchModel(Settings(claude_model="test-model"), client=client, sleep=lambda s: None)
+    model.ask("prompt")
 
-    assert client.configs[0].thinking_config.thinking_level == types.ThinkingLevel.MEDIUM
-    assert client.configs[0].temperature is None
+    request = client.requests[0]
+    assert model.model == request["model"] == "test-model"
+    assert request["output_config"] == {"effort": "medium"}
+    assert request["tools"][0]["name"] == "web_search"
+    assert request["messages"][0]["content"].endswith("prompt")
+    assert model.web_searches == 2
+
+
+def test_search_model_continues_a_paused_search_in_the_same_container() -> None:
+    client = FakeClient(search_response("", stop_reason="pause_turn", container="container_1"), "[]")
+    model = SearchModel(Settings(), client=client, sleep=lambda s: None)
+
+    assert model.ask("prompt").text == "[]"
+    assert model.calls == 1 and len(client.requests) == 2
+    assert [message["role"] for message in client.requests[1]["messages"]] == ["user", "assistant"]
+    assert "container" not in client.requests[0] and client.requests[1]["container"] == "container_1"
 
 
 class TimedFakeSearchModel(FakeSearchModel):
@@ -363,9 +396,9 @@ class SlowClient(FakeClient):
         self.now = now
         self.seconds = seconds
 
-    def generate_content(self, *, model: str, contents: str, config: Any) -> Any:
+    def create(self, **request: Any) -> Any:
         self.now[0] += self.seconds
-        return super().generate_content(model=model, contents=contents, config=config)
+        return super().create(**request)
 
 
 def test_search_model_starts_no_request_after_the_time_budget() -> None:
@@ -384,7 +417,7 @@ def test_search_model_starts_no_request_after_the_time_budget() -> None:
 
 def test_search_model_records_the_duration_of_failed_requests() -> None:
     now = [0.0]
-    error = errors.ServerError(504, {"error": {"code": 504, "message": "Deadline", "status": "DEADLINE_EXCEEDED"}})
+    error = api_error(anthropic.InternalServerError, 504)
     model = SearchModel(Settings(), client=SlowClient(error, now, 300.0), sleep=lambda s: None, clock=lambda: now[0])
 
     with pytest.raises(TransientExtractionError):
@@ -393,49 +426,12 @@ def test_search_model_records_the_duration_of_failed_requests() -> None:
     assert model.durations == [300.0]
 
 
-def test_search_requests_use_the_search_model() -> None:
-    client = FakeClient("[]")
-    model = SearchModel(Settings(gemini_model="extraction-model", gemini_search_model="search-model"), client=client,
-                        sleep=lambda s: None)
+def test_the_model_can_be_set_with_an_environment_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CLAUDE_MODEL", raising=False)
+    assert Settings.from_env().claude_model == DEFAULT_CLAUDE_MODEL == "claude-sonnet-5-6"
 
-    model.ask("prompt")
-
-    assert model.model == "search-model" and client.model_ids == ["search-model"]
-
-
-def test_the_search_model_is_set_separately_from_the_extraction_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GEMINI_MODEL", raising=False)
-    monkeypatch.delenv("GEMINI_SEARCH_MODEL", raising=False)
-    assert (Settings.from_env().gemini_model, Settings.from_env().gemini_search_model) == (
-        DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_SEARCH_MODEL) == ("gemini-3.8-flash", "gemini-3.5-flash-lite")
-
-    monkeypatch.setenv("GEMINI_SEARCH_MODEL", " other-model ")
-    assert Settings.from_env().gemini_search_model == "other-model"
-    assert Settings.from_env().gemini_model == DEFAULT_GEMINI_MODEL
-
-
-def test_overloaded_responses_are_retried_but_not_the_server_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[dict[str, Any]] = []
-    monkeypatch.setattr(discovery_module, "create_client", lambda **kwargs: calls.append(kwargs) or FakeClient("[]"))
-
-    SearchModel(Settings())
-
-    assert calls == [{"attempts": SEARCH_RETRY_ATTEMPTS, "status_codes": SEARCH_RETRY_STATUS_CODES,
-                      "initial_delay_s": SEARCH_RETRY_INITIAL_DELAY_S, "timeout_ms": SEARCH_REQUEST_TIMEOUT_MS}]
-    assert 503 in SEARCH_RETRY_STATUS_CODES and 504 not in SEARCH_RETRY_STATUS_CODES
-    # The client timeout lies above the server deadline of five minutes
-    assert SEARCH_REQUEST_TIMEOUT_MS > 300_000
-
-
-def test_the_client_applies_the_retry_rules() -> None:
-    client = create_client(api_key="test-key", attempts=SEARCH_RETRY_ATTEMPTS, status_codes=SEARCH_RETRY_STATUS_CODES,
-                           initial_delay_s=SEARCH_RETRY_INITIAL_DELAY_S, timeout_ms=SEARCH_REQUEST_TIMEOUT_MS)
-
-    options = client._api_client._http_options
-    assert options.timeout == SEARCH_REQUEST_TIMEOUT_MS
-    assert options.retry_options.attempts == SEARCH_RETRY_ATTEMPTS
-    assert options.retry_options.http_status_codes == list(SEARCH_RETRY_STATUS_CODES)
-    assert options.retry_options.initial_delay == SEARCH_RETRY_INITIAL_DELAY_S
+    monkeypatch.setenv("CLAUDE_MODEL", " other-model ")
+    assert Settings.from_env().claude_model == "other-model"
 
 
 def test_time_budget_stops_the_maintenance_and_keeps_its_progress(tmp_path: Path, web: Any, rss: Any) -> None:
@@ -461,6 +457,6 @@ def test_run_log_records_the_duration_of_every_request(tmp_path: Path, web: Any)
 
     summary = weekly_maintenance(settings, TODAY, model, web)
 
-    assert summary["gemini_model"] == "fake-model"
-    assert summary["gemini_seconds"] == [240.0] * 5
+    assert summary["model"] == "fake-model"
+    assert summary["model_seconds"] == [240.0] * 5
     assert [search["seconds"] for search in summary["searches"]] == [240.0] * 4

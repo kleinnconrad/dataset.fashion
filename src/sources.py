@@ -67,7 +67,7 @@ class SourceEntry(BaseModel):
     country: Optional[str] = None
     country_basis: CountryBasis = "unknown"
     country_lookup: Optional[date] = Field(
-        default=None, description="Date of the last country lookup with Gemini; repeated after half a year.")
+        default=None, description="Date of the last country lookup with Claude; repeated after half a year.")
     language: Optional[str] = None
     legacy_records: int = 0
     added: date
@@ -103,7 +103,7 @@ def infer_country(source_id: str, feed_language: Optional[str]) -> tuple[Optiona
 
     The country-code top-level domain comes first. The region of the RSS
     language tag comes second, because WordPress sets ``en-US`` by default.
-    Gemini later replaces both (see discovery.py).
+    Claude later replaces both (see discovery.py).
 
     Args:
         source_id: Domain of the blog.

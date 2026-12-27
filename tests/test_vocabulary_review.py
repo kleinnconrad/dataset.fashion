@@ -68,7 +68,7 @@ class FakeModel:
         if self.fail_after is not None and len(self.prompts) >= self.fail_after:
             raise QuotaExhaustedError("quota exhausted")
         self.prompts.append(prompt)
-        if prompt.startswith("Use Google Search to find web pages that use each of"):
+        if prompt.startswith("Use web search to find web pages that use each of"):
             found = [{"value": term, "sources": urls} for term, urls in self.sources.items() if f"'{term}'" in prompt]
             return SearchAnswer(text=json.dumps(found))
         group = next(name for name in LIST_GROUPS if f"({name})" in prompt)
@@ -176,11 +176,11 @@ def test_the_source_check_adds_sources_to_proposals_with_too_few() -> None:
         {"list": "hair_style_type", "action": "add", "value": "Bubble braid", "reason": "Braid with sections.",
          "sources": ["https://www.vogue.com/article/bubble-braids"]},
         {"list": "hair_style_type", "action": "add", "value": "Space buns", "parent": "Bun/Updo",
-         "sources": ["https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc", SOURCES[0]]},
+         "sources": ["https://www.vogue.com/article/two-buns", SOURCES[0]]},
         {"list": "makeup_style", "action": "add", "value": "Soft glam", "sources": [SOURCES[0]]},
     ]}, sources={
         "Bubble braid": ["https://www.vogue.com/article/bubble-braids", "https://www.allure.com/story/bubble-braid"],
-        "Space buns": ["https://vertexaisearch.cloud.google.com/grounding-api-redirect/def"],
+        "Space buns": ["https://vogue.com/article/bun-trends"],
     })
     result = ReviewResult()
 
@@ -190,7 +190,7 @@ def test_the_source_check_adds_sources_to_proposals_with_too_few() -> None:
     assert [(a.value, a.sources) for a in result.additions] == [
         ("Bubble braid", ("https://www.vogue.com/article/bubble-braids", "https://www.allure.com/story/bubble-braid")),
     ]
-    # Citation redirects do not name a page and do not count as sources
+    # Several pages of one website count as one source
     assert {proposal.value: reason for proposal, reason in result.rejected} == {
         "Space buns": "sources from 1 domains, 2 required",
         "Soft glam": "sources from 1 domains, 2 required",
@@ -261,7 +261,7 @@ def test_report_lists_additions_retirements_terms_and_usage(tmp_path: Path) -> N
 
     assert signals.records == 60
     assert ("Reviewed 26 lists against 60 records of 2026-09-02 to 2026-12-01; 5 research requests and 1 source "
-            "check with Google Search.") in report
+            "check with web search.") in report
     assert "| `makeup_style` | add | Soft glam | sources from 1 domains, 2 required | vogue.com |" in report
     assert "| `hair_style_type` | Space buns | Bun/Updo | Two high buns. | [vogue.com](" in report
     assert "| `hair_finish` | Wet look | Rare. |" in report
@@ -278,7 +278,7 @@ def test_report_names_the_model_and_the_seconds_of_every_request(tmp_path: Path)
     report = build_report(result, signals, SCHEMA_2_0_LISTS, TODAY, research_enabled=True)
 
     assert (result.research_model, result.research_seconds) == ("search-model", [41.5, 37.0, 52.25])
-    assert ("3 research requests with Google Search (`search-model`; seconds per request: 41.5, 37, 52.25); "
+    assert ("3 research requests with web search (`search-model`; seconds per request: 41.5, 37, 52.25); "
             "the research stopped early") in report
 
 
