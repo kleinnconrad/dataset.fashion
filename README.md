@@ -1,7 +1,7 @@
 # Fashion Analytics Scraper
 [![CI](https://github.com/kleinnconrad/dataset.fashion/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kleinnconrad/dataset.fashion/actions/workflows/ci.yml)
 
-A fashion analytics pipeline that runs twice a week (Tuesdays and Fridays) in GitHub Actions. It reads the RSS feeds of personal style blogs, renders new posts with `crawl4ai`, describes the outfits in their photos with Google Gemini (`gemini-3.8-flash`) and stores one record per outfit in this repository. A weekly job finds new blogs and maintains the list of sources without manual curation.
+A fashion analytics pipeline that runs twice a week (Tuesdays and Fridays) in GitHub Actions. It reads the RSS feeds of personal style blogs, renders new posts with `crawl4ai`, describes the outfits in their photos with Claude (`claude-sonnet-5-6`) and stores one record per outfit in this repository. A weekly job finds new blogs and maintains the list of sources without manual curation.
 
 The repository [kleinnconrad/dataset.monitoring](https://github.com/kleinnconrad/dataset.monitoring) monitors this dataset together with the other dataset repositories. Its [site](https://kleinnconrad.github.io/dataset.monitoring/), rebuilt once a week, shows whether each pipeline is healthy and up to date, lists the tables with their columns, and runs SQL queries in the browser on the records of the last 14 days; the tables of this dataset are in the schema `fashion`.
 
@@ -99,14 +99,14 @@ The repository [kleinnconrad/dataset.monitoring](https://github.com/kleinnconrad
 | `unlisted_values` | Attributes of this outfit or its garments for which no listed value describes what is visible well, with the term you would use. The attribute itself still gets the closest listed value. Use aesthetic_other, not this list, for aesthetics. Empty list if the listed values fit. | 11.4% (243) | 173 |
 | `record_id` | Stable id derived from the post URL, the image hashes and the position of the outfit in the post. | 100.0% (2,129) | 2,129 |
 | `schema_version` | Version of the record schema. | 100.0% (2,129) | 2 |
-| `model` | Gemini model that produced the record. | 100.0% (2,129) | 3 |
+| `model` | Language model that produced the record. | 100.0% (2,129) | 3 |
 | `extraction_hash` | Hash of the prompt, response schema, model settings and image preprocessing. Records with the same hash were extracted under the same conditions. | 100.0% (2,129) | 14 |
-| `vocabulary_version` | Version of the fixed lists offered to Gemini (YYYY-MM-DD): the day of the latest change in config/vocabularies.toml. Missing in records before schema 2.1. | 31.0% (661) | 2 |
+| `vocabulary_version` | Version of the fixed lists offered to the model (YYYY-MM-DD): the day of the latest change in config/vocabularies.toml. Missing in records before schema 2.1. | 31.0% (661) | 2 |
 | `date_scraped` | UTC date of the extraction (YYYY-MM-DD). | 100.0% (2,129) | 23 |
 | `published_date` | Publish date of the post from its feed (YYYY-MM-DD). | 100.0% (2,129) | 101 |
 | `source_id` | Domain of the blog, without www. | 100.0% (2,129) | 61 |
 | `source_country` | ISO 3166-1 alpha-2 country of the blog. Null if unknown. | 99.0% (2,108) | 10 |
-| `source_country_basis` | How the country was determined: model (Gemini with web search), domain (country-code top-level domain), feed_language (region of the RSS language tag) or unknown. | 100.0% (2,129) | 3 |
+| `source_country_basis` | How the country was determined: model (language model with web search), domain (country-code top-level domain), feed_language (region of the RSS language tag) or unknown. | 100.0% (2,129) | 3 |
 | `source_region` | Region derived from source_country. | 99.0% (2,108) | 4 |
 | `source_language` | Language of the blog from its feed (ISO 639-1). | 100.0% (2,129) | 4 |
 | `post_url` | URL of the post. | 100.0% (2,129) | 606 |
@@ -148,7 +148,7 @@ sequenceDiagram
     participant Feeds as feeds.py
     participant Page as crawl.py / content.py
     participant Img as images.py
-    participant Gemini as Gemini API
+    participant Claude as Claude API
     participant Store as storage.py / state.py
 
     Action->>Run: Pipeline run (Tuesdays and Fridays, 02:07 Europe/Berlin)
@@ -160,8 +160,8 @@ sequenceDiagram
         Page-->>Run: Text, image candidates, links, canonical URL
         Run->>Img: Download, size filter, dHash deduplication
         Img-->>Run: Up to 8 new images
-        Run->>Gemini: One request with all images and the post text
-        Gemini-->>Run: Outfits grouped by person, rejected images
+        Run->>Claude: One request with all images and the post text
+        Claude-->>Run: Outfits grouped by person, rejected images
         Run->>Store: Records, post state, image state, registry
     end
     Run->>Reg: Apply the lifecycle rules
@@ -176,7 +176,7 @@ sequenceDiagram
 - **Content.** If the feed contains the full post with images, it is used directly; otherwise `crawl4ai` renders the post page. The article element is selected from the page, so that header, sidebar, related posts, share buttons and shop widgets are left out. Generic selectors are tried first, then the post containers of the Showit and Elementor site builders; if none matches, the whole page is used.
 - **Old images and republished posts.** Images uploaded more than 12 months before the publish date (WordPress upload paths) are not analyzed, because their outfits would be dated wrongly. If most dated images of an article are that old, the post is skipped as republished. If the whole page had to be used, old header and sidebar images are common, so such a post is skipped only if no other image remains.
 - **Images.** At most 15 candidates per post are downloaded. The pipeline corrects the EXIF orientation, discards images with a shorter side below 400 px or a banner shape, and removes duplicates with a perceptual hash (dHash), within the post and against all images analyzed before. At most 8 images go to the model.
-- **Extraction.** One Gemini request per post contains all images and the post text. The model groups the images that show the same person in the same outfit and returns one outfit per person and outfit; images without an outfit are listed with a reason. Brand names are kept only if they appear in the post's text, captions or link texts. Outfits of children and teenagers are not stored.
+- **Extraction.** One Claude request per post contains all images and the post text. The model groups the images that show the same person in the same outfit and returns one outfit per person and outfit; images without an outfit are listed with a reason. Brand names are kept only if they appear in the post's text, captions or link texts. Outfits of children and teenagers are not stored. A test run on 2026-12-27 with 33 requests cost about 2.10 US dollars at the list prices of `claude-sonnet-5-6`; two runs a week cost about 18 US dollars per month.
 
 ## Source Lifecycle
 
@@ -195,7 +195,7 @@ sequenceDiagram
 Further rules:
 - Known domains are never proposed again, so `rejected` and `retired` sources stay out.
 - At most 60 sources are `active` or on `probation` at the same time, and at most 10 new sources are admitted per week.
-- The country of a source comes from Gemini with Google Search where available, otherwise from a country-code domain or from the region of the feed's language tag. The field `source_country_basis` records which.
+- The country of a source comes from Claude with web search where available, otherwise from a country-code domain or from the region of the feed's language tag. The field `source_country_basis` records which.
 
 ## Record Schema 2.0
 
@@ -205,26 +205,26 @@ Each record describes one outfit of one person in one post. The models are defin
 - **Garments:** one entry per garment, shoe and accessory with type and derived category, description, primary and secondary color, pattern, material, fit, length, neckline, rise, leg shape, finish and design details.
 - **Fixed vocabularies:** all attributes except the free-text details use fixed lists of values. Absence is explicit: "Not visible" for attributes of the photo, "Not applicable" for garment attributes that do not apply to the item. The lists and their history are kept in [config/vocabularies.toml](config/vocabularies.toml) (see [Vocabularies](#vocabularies)).
 - **Provenance:** record id, schema version, model, extraction hash (prompt, schema and model settings), scrape and publish dates, source domain, country and language, post URL, title and tags, and the dHash and size of each image. Image URLs are not stored.
-- **Unlisted values (schema 2.1):** where no listed value describes an attribute well, Gemini still uses the closest value and names the term it would use (`unlisted_values`, field and term). Each record states the version of the lists it was extracted with (`vocabulary_version`, the day of the latest change of the lists). Records of schema 2.0 have neither field; the switch to schema 2.1 changed the extraction hash.
+- **Unlisted values (schema 2.1):** where no listed value describes an attribute well, Claude still uses the closest value and names the term it would use (`unlisted_values`, field and term). Each record states the version of the lists it was extracted with (`vocabulary_version`, the day of the latest change of the lists). Records of schema 2.0 have neither field; the switch to schema 2.1 changed the extraction hash.
 
 **Legacy records.** The records collected before the switch to schema 2.0 use schema 1.x. They were taken from blog homepages without deduplication and without publish dates, and many describe the same photos repeatedly. They remain unchanged in `data/` and are reported separately in the overview.
 
-**Model changes.** Until 2026-11-03 the records were extracted by `gemini-2.5-flash` (thinking budget 2048 tokens, temperature 0.2), which Google retires in the Gemini API on 2026-12-01. The records of 2026-11-06 were extracted by `gemini-3.5-flash-lite`, which was replaced after this one run. Later records are extracted by `gemini-3.8-flash` (thinking level `LOW`; Gemini 3 and later models ignore custom temperatures). The fields `model` and `extraction_hash` separate the records of the three models. The requests with Google Search of the source discovery and the vocabulary review write no records; from 2026-11-24 they use `gemini-3.5-flash-lite` (`GEMINI_SEARCH_MODEL`), as `gemini-3.8-flash` took two to five minutes per request.
+**Model changes.** Until 2026-11-03 the records were extracted by `gemini-2.5-flash` (thinking budget 2048 tokens, temperature 0.2), which Google retires in the Gemini API on 2026-12-01. The records of 2026-11-06 were extracted by `gemini-3.5-flash-lite`, which was replaced after this one run. The following records, until 2026-12-27, were extracted by `gemini-3.8-flash` (thinking level `LOW`). Later records are extracted by `claude-sonnet-5-6` of Anthropic (effort `low`), with the same prompt and lists. The fields `model` and `extraction_hash` separate the records of the four models; a change of a value at one of these dates can be an effect of the model. The requests with web search of the source discovery and the vocabulary review write no records; they use the same model (until 2026-12-27 `gemini-3.5-flash-lite` with Google Search).
 
 ## Vocabularies
 
-The fixed lists of values are kept in [config/vocabularies.toml](config/vocabularies.toml), one list per attribute group (35 lists, 352 values on 2026-10-11). They are slowly changing dimensions: every value has the day from which it is offered to Gemini (`added`), and a value that is no longer offered keeps its entry with the day of its retirement (`retired`), so the file shows which values were valid at any time. `src/schema.py` builds the response schema from the active values; a change of the file therefore changes the extraction hash of the following records.
+The fixed lists of values are kept in [config/vocabularies.toml](config/vocabularies.toml), one list per attribute group (35 lists, 352 values on 2026-10-11). They are slowly changing dimensions: every value has the day from which it is offered to Claude (`added`), and a value that is no longer offered keeps its entry with the day of its retirement (`retired`), so the file shows which values were valid at any time. `src/schema.py` builds the response schema from the active values; a change of the file therefore changes the extraction hash of the following records.
 
 - **Values are permanent.** A value is never renamed and never reused for another meaning; a changed meaning needs a new value.
 - **Splits keep the series comparable.** A value that refines an existing value names it as `parent`, so that series can be summed up to the earlier values.
 - **Every change is logged** in the table below with its date.
 
-**Monthly review.** On the first day of every month, `vocabulary_review.yml` runs [src/vocabulary_review.py](src/vocabulary_review.py), which checks whether 26 of the lists are up to date. Framing, photo context, gender, age group, season, weather, price segment, the rejection reasons and the garment categories are classification frames and are changed by hand only. Gemini classifies every outfit with the closest listed value, so a term that a list lacks does not show up in the data by itself; the review therefore uses two sources:
+**Monthly review.** On the first day of every month, `vocabulary_review.yml` runs [src/vocabulary_review.py](src/vocabulary_review.py), which checks whether 26 of the lists are up to date. Framing, photo context, gender, age group, season, weather, price segment, the rejection reasons and the garment categories are classification frames and are changed by hand only. Claude classifies every outfit with the closest listed value, so a term that a list lacks does not show up in the data by itself; the review therefore uses two sources:
 
-1. **Research:** Gemini with Google Search checks the lists in five requests (garment types; colors, patterns, materials and surface details; cut and fit; styles, aesthetics, color strategies, occasions and settings; hair and makeup). It proposes terms that are established in fashion writing of the last 24 months or clearly emerging in the last 12 months and identifiable in outfit photos, and values that are no longer in use. A proposal needs sources from at least two websites, must not duplicate or reuse a value, and names the value it refines as `parent`; at most three proposals per list. Proposed additions with fewer sources are searched once more for further sources (one request per group).
-2. **Data:** the records of the last 90 days. The terms that Gemini named as missing (`unlisted_values`), the aesthetics outside the list (`aesthetic_other`) and the descriptions of garments of the type "Other" are counted per outfit and blog and given to the research as hints; terms with at least 10 outfits from 3 blogs that the research does not add are listed in the report. The report also names values with at least 60 % of the observations of their list (candidates for a split), values without observations in the window, and the shares of "Other" and "Unclear".
+1. **Research:** Claude with web search checks the lists in five requests (garment types; colors, patterns, materials and surface details; cut and fit; styles, aesthetics, color strategies, occasions and settings; hair and makeup). It proposes terms that are established in fashion writing of the last 24 months or clearly emerging in the last 12 months and identifiable in outfit photos, and values that are no longer in use. A proposal needs sources from at least two websites, must not duplicate or reuse a value, and names the value it refines as `parent`; at most three proposals per list. Proposed additions with fewer sources are searched once more for further sources (one request per group).
+2. **Data:** the records of the last 90 days. The terms that Claude named as missing (`unlisted_values`), the aesthetics outside the list (`aesthetic_other`) and the descriptions of garments of the type "Other" are counted per outfit and blog and given to the research as hints; terms with at least 10 outfits from 3 blogs that the research does not add are listed in the report. The report also names values with at least 60 % of the observations of their list (candidates for a split), values without observations in the window, and the shares of "Other" and "Unclear".
 
-The valid additions are written to `config/vocabularies.toml` (with the day of the review as `added`) and to the change log, and the workflow opens or updates a pull request with the report as its description; nothing changes until it is merged. Retirements and splits are reported only and carried out by hand. Without proposed changes, the report is in the job summary of the workflow run. The review sends five to ten requests with Google Search per month.
+The valid additions are written to `config/vocabularies.toml` (with the day of the review as `added`) and to the change log, and the workflow opens or updates a pull request with the report as its description; nothing changes until it is merged. Retirements and splits are reported only and carried out by hand. Without proposed changes, the report is in the job summary of the workflow run. The review sends five to ten requests with web search per month.
 
 A change of the lists changes the response schema, but not `SCHEMA_VERSION`: the records state the version of the lists in `vocabulary_version`, and the schema snapshot test names the lists of the fields, not their values.
 
@@ -278,20 +278,19 @@ Manual runs (`workflow_dispatch`) accept a `mode`:
 - `shadow`: runs on a copy of the state in a temporary folder and uploads it as an artifact; nothing is committed. Shadow runs use the same API key and quota as the scheduled runs.
 - `dry-run` (`daily_scraper.yml` only): no model calls; uploads a report of the selected posts and images.
 
-`vocabulary_review.yml` also accepts `research`: turned off, the review evaluates the data only, without Gemini. Its `shadow` mode uploads the report and the proposed changes instead of opening a pull request.
+`vocabulary_review.yml` also accepts `research`: turned off, the review evaluates the data only, without Claude. Its `shadow` mode uploads the report and the proposed changes instead of opening a pull request.
 
 ## Configuration
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GEMINI_API_KEY` | none | API key for Gemini (required) |
-| `GEMINI_MODEL` | `gemini-3.8-flash` | Model for extraction; stored in every record. A Gemini 3 or later model: the requests set a thinking level, which Gemini 2.5 models reject |
-| `GEMINI_SEARCH_MODEL` | `gemini-3.5-flash-lite` | Model for the requests with Google Search (source discovery, vocabulary review). A Gemini 3 or later model that supports Grounding with Google Search |
+| `ANTHROPIC_API_KEY` | none | Key of the Claude API (required) |
+| `CLAUDE_MODEL` | `claude-sonnet-5-6` | Model for the extraction, stored in every record, and for the requests with web search (source discovery, vocabulary review) |
 | `MAX_POSTS_PER_RUN` | 40 | Posts per pipeline run |
 | `MAX_POSTS_PER_SOURCE` | 3 | Posts per source and run |
 | `MAX_PROBATION_POSTS_PER_RUN` | 10 | Posts from sources on probation per run |
-| `MAX_IMAGES_PER_POST` | 8 | Images per Gemini request |
-| `MAX_GEMINI_CALLS_PER_RUN` | 50 | Gemini requests per pipeline run, including retries |
+| `MAX_IMAGES_PER_POST` | 8 | Images per Claude request |
+| `MAX_CLAUDE_CALLS_PER_RUN` | 50 | Claude requests per pipeline run, including retries |
 | `FEED_LOOKBACK_DAYS` | 30 | Age limit of new posts; unfinished posts are given up after this period |
 
 Fixed thresholds, such as the lifecycle rules, are constants in the modules that use them.
@@ -323,7 +322,7 @@ The `CI` workflow (`.github/workflows/ci.yml`) runs on every pull request and on
 | Job | Checks |
 |---|---|
 | `Lint` | `uv.lock` matches `pyproject.toml`; `ruff check`; `actionlint` (including `shellcheck`) on the workflow files |
-| `Tests` | The tests in `tests/` on Python 3.11 and 3.14. They run offline, with fakes for the web, the browser and the Gemini API, and also check that every module in `src/` and `scripts/` imports with the locked dependencies. |
+| `Tests` | The tests in `tests/` on Python 3.11 and 3.14. They run offline, with fakes for the web, the browser and the Claude API, and also check that every module in `src/` and `scripts/` imports with the locked dependencies. |
 | `Conventional Commits` | Every commit of a pull request follows the Conventional Commits format (pull requests only) |
 | `CI passed` | Succeeds only if all jobs above succeeded or were skipped; use it as the single required status check in the branch protection of `main` |
 
@@ -336,7 +335,7 @@ uv run pytest
 
 ## Setup
 
-1. Add the repository secret `GEMINI_API_KEY` under **Settings > Secrets and variables > Actions**. For local runs, put it into a `.env` file.
+1. Add the repository secret `ANTHROPIC_API_KEY` under **Settings > Secrets and variables > Actions**. For local runs, put it into a `.env` file.
 2. Allow workflows to push to the repository under **Settings > Actions > General > Workflow permissions**, and allow GitHub Actions to create and approve pull requests, so that the vocabulary review can open its pull request.
 3. The first pipeline run seeds the source registry from the legacy records, which takes about a minute.
 

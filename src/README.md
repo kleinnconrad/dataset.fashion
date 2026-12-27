@@ -28,10 +28,10 @@ This directory contains the modules of the pipeline. The modules import each oth
 ## Entry Points
 
 ### `main.py`
-Starts a pipeline run. Options: `--dry-run` (no model calls, writes a report), `--max-posts`, `--source` and `--output-dir`. Exits with code 1 if Gemini rejects requests and with code 2 if the API key is missing.
+Starts a pipeline run. Options: `--dry-run` (no model calls, writes a report), `--max-posts`, `--source` and `--output-dir`. Exits with code 1 if Claude rejects requests and with code 2 if the API key is missing.
 
 ### `discovery.py`
-Weekly maintenance of the source registry: re-checks dormant and broken sources, looks up countries with Gemini and Google Search, and discovers and evaluates new blogs in several searches with successive focuses. Option: `--output-dir`.
+Weekly maintenance of the source registry: re-checks dormant and broken sources, looks up countries with Claude and web search, and discovers and evaluates new blogs in several searches with successive focuses. Option: `--output-dir`.
 
 ### `generate_dataset_overview.py`
 Writes the overview between the markers in the repository's `README.md`: summary, source registry with the posts skipped as republished per source, field table with the descriptions from `schema.py`, garment table and a check for images that appear in more than one post.
@@ -39,7 +39,7 @@ Writes the overview between the markers in the repository's `README.md`: summary
 ## Run Orchestration
 
 ### `pipeline.py`
-Executes one pipeline run (`DailyRun`): refreshes the feeds, selects the posts, processes each post and saves records and state after every post. External services (feeds, pages, images, Gemini) are passed in as `Services`, so that tests can replace them. Counters, including the number of due posts before the selection caps, are written to the run log.
+Executes one pipeline run (`DailyRun`): refreshes the feeds, selects the posts, processes each post and saves records and state after every post. External services (feeds, pages, images, Claude) are passed in as `Services`, so that tests can replace them. Counters, including the number of due posts before the selection caps, are written to the run log.
 
 ### `settings.py`
 Settings that may change between runs, read from environment variables, and the output folder (`data/` in GitHub Actions, `~/Downloads/style_dataset/` locally).
@@ -64,10 +64,10 @@ Downloads image candidates, applies the EXIF orientation, filters by size and sh
 ## Extraction and Records
 
 ### `schema.py`
-The Pydantic models of schema 2.0: the models that Gemini fills (`PostExtraction`, `OutfitExtraction`, `Garment`) and the stored record (`OutfitRecord`), with fixed vocabularies, the garment categories and the country-to-region map.
+The Pydantic models of schema 2.0: the models that Claude fills (`PostExtraction`, `OutfitExtraction`, `Garment`) and the stored record (`OutfitRecord`), with fixed vocabularies, the garment categories and the country-to-region map.
 
 ### `extraction.py`
-Sends the images and text of a post to Gemini in one request with structured output. Paces the requests, handles quota and server errors, retries a blocked or invalid response with the images split into two requests, and cleans the response (image numbers, text, brands).
+Sends the images and text of a post to Claude in one request with structured output. Paces the requests, handles quota and server errors, retries a blocked or invalid response with the images split into two requests, and cleans the response (image numbers, text, brands).
 
 ### `records.py`
 Builds the stored records from a cleaned response and the post and source metadata. Outfits of children and teenagers are not stored.
