@@ -113,6 +113,7 @@ values = [
     { value = "Headphones", category = "Other", added = 2026-11-24 },
     { value = "Camp shirt", category = "Top", added = 2026-12-02, parent = "Button-up shirt" },
     { value = "Corset top", category = "Top", added = 2026-12-02 },
+    { value = "Fleece jacket", category = "Outerwear", added = 2027-01-01, parent = "Other jacket" },
 ]
 
 # Used by: primary_color, secondary_color, outfit_colors
@@ -139,6 +140,8 @@ values = [
     { value = "Gold", added = 2026-10-11 },
     { value = "Silver", added = 2026-10-11 },
     { value = "Multicolor", added = 2026-10-11 },
+    { value = "Teal/Turquoise", added = 2027-01-01 },
+    { value = "Chartreuse/Lime", added = 2027-01-01, parent = "Green" },
 ]
 
 # Used by: pattern
@@ -158,6 +161,7 @@ values = [
     { value = "Other", added = 2026-10-11 },
     { value = "Not applicable", added = 2026-10-11 },
     { value = "Houndstooth", added = 2026-11-24, parent = "Plaid/Check" },
+    { value = "Gingham", added = 2027-01-01, parent = "Plaid/Check" },
 ]
 
 # Used by: material
@@ -183,6 +187,7 @@ values = [
     { value = "Metal", added = 2026-10-11 },
     { value = "Unclear", added = 2026-10-11 },
     { value = "Not applicable", added = 2026-10-11 },
+    { value = "Chiffon/Organza", added = 2027-01-01 },
 ]
 
 # Used by: fit
@@ -285,6 +290,8 @@ values = [
     { value = "Bow", added = 2026-10-11 },
     { value = "Puff sleeves", added = 2026-10-11 },
     { value = "Slit", added = 2026-10-11 },
+    { value = "Peplum", added = 2027-01-01 },
+    { value = "Ruching", added = 2027-01-01 },
 ]
 
 # Used by: framing
@@ -365,6 +372,7 @@ values = [
     { value = "Boho chic", added = 2026-11-24 },
     { value = "Gothic", added = 2026-11-24 },
     { value = "Avant-garde", added = 2026-12-02 },
+    { value = "Poetcore", added = 2027-01-01 },
 ]
 
 # Used by: overall_fit
@@ -465,6 +473,7 @@ values = [
     { value = "Shoulder-length", added = 2026-10-11 },
     { value = "Long", added = 2026-10-11 },
     { value = "Not visible", added = 2026-10-11 },
+    { value = "Buzz cut/Shaved", added = 2027-01-01, parent = "Short" },
 ]
 
 # Used by: hair_texture
@@ -490,6 +499,8 @@ values = [
     { value = "Not visible", added = 2026-10-11 },
     { value = "Hollywood waves", added = 2026-11-24, parent = "Down" },
     { value = "Bubble braid", added = 2026-12-02, parent = "Ponytail" },
+    { value = "Locs/Twists", added = 2027-01-01 },
+    { value = "Pigtails", added = 2027-01-01 },
 ]
 
 # Used by: hair_color
@@ -537,6 +548,7 @@ values = [
     { value = "Not visible", added = 2026-10-11 },
     { value = "Clean girl makeup", added = 2026-11-24, parent = "Natural/Minimal" },
     { value = "Latte makeup", added = 2026-12-02, parent = "Natural/Minimal" },
+    { value = "Bold blush", added = 2027-01-01 },
 ]
 
 # Used by: price_segment
