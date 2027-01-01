@@ -248,6 +248,18 @@ A change of the lists changes the response schema, but not `SCHEMA_VERSION`: the
 | 2026-12-02 | `aesthetic_tag` | Added "Avant-garde": Established aesthetic tag representing experimental, artistic, and deconstructed designs that push traditional fashion boundaries. |
 | 2026-12-02 | `hair_style_type` | Added "Bubble braid" (refines Ponytail): Bubble braids have become a prominent modern hairstyle featuring sectioned ponytails. |
 | 2026-12-02 | `makeup_style` | Added "Latte makeup" (refines Natural/Minimal): Latte makeup is a trending neutral, bronzed aesthetic that refines the natural makeup category. |
+| 2027-01-01 | `garment_type` | Added "Fleece jacket" (refines Other jacket): Fashion and retailer style guides treat it as a distinct, visually identifiable jacket with a current revival, and the dataset hints show it missing (4 outfits, 2 blogs). |
+| 2027-01-01 | `base_color` | Added "Teal/Turquoise": Teal appears in 2026 color trend coverage, and this blue-green range, also named as missing in the dataset, has no clear home between Blue and Green. |
+| 2027-01-01 | `base_color` | Added "Chartreuse/Lime" (refines Green): Chartreuse is reported as a 2026 trend color and is visibly distinct from other greens and from Yellow. |
+| 2027-01-01 | `pattern` | Added "Gingham" (refines Plaid/Check): Gingham is an established, easily recognized check that is reported as a 2026 trend. |
+| 2027-01-01 | `material` | Added "Chiffon/Organza": These light, translucent fabrics appear in 2026 fabric trend reports and are not covered by any current material. |
+| 2027-01-01 | `design_detail` | Added "Peplum": Peplums featured in Fall/Winter 2026 collections and no current detail describes them. |
+| 2027-01-01 | `design_detail` | Added "Ruching": Ruching is a visible gathering technique used in 2026 trend writing and differs from Ruffles and Pleats. |
+| 2027-01-01 | `aesthetic_tag` | Added "Poetcore": This emerging bookish, romantic look is recognisable from soft blouses, knitwear, relaxed tailoring and literary accessories, and is softer and less campus-bound than Dark academia. |
+| 2027-01-01 | `hair_length` | Added "Buzz cut/Shaved" (refines Short): Shaved heads and buzz cuts are covered as a 2026 trend, are easy to see in photos, and match the dataset's Bald and Buzz cut hints. |
+| 2027-01-01 | `hair_style_type` | Added "Locs/Twists": Locs and twists are established, visually distinct styles that Braid does not accurately describe. |
+| 2027-01-01 | `hair_style_type` | Added "Pigtails": Two-sided styles appeared in fall 2026 runway coverage and are not accurately described by the single Ponytail value. |
+| 2027-01-01 | `makeup_style` | Added "Bold blush": Blush-led looks are emerging in 2027 forecasts and none of the current values captures them, although 'Bold blush' is my descriptive label rather than a confirmed quote from these sources. |
 
 ## Data and State Files
 
